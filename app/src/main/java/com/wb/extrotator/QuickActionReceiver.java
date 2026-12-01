@@ -36,6 +36,8 @@ public class QuickActionReceiver extends BroadcastReceiver {
         final Context app = context.getApplicationContext();
         new Thread(() -> {
             try {
+                // 自动化 App 直接发广播进来，本进程可能没探过 root
+                RootUtil.probeSync();
                 String msg = QuickActions.run(app, key);
                 // 回写给「老虎机」：方向同步这类动作没有肉眼可见的即时变化，不回写的话
                 // 用户按完只会觉得"这格子坏了"。组件那边把这句话写在底部那行。

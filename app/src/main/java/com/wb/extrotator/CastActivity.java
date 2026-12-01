@@ -392,6 +392,8 @@ public class CastActivity extends Activity implements CastService.Listener {
     @Override
     protected void onStart() {
         super.onStart();
+        // 探测尺寸 / 投屏都要 shell：探一次 root，有 root 不该弹「需要 Shizuku」
+        RootUtil.refresh(null);
         /*
          * 这一页在用的时候，别让 RotationService 动显示设置 —— 跟三个控制页一个道理
          * （见 ExtControlMode）。v3.20 尤其需要：勾了「内屏分辨率重设」之后，

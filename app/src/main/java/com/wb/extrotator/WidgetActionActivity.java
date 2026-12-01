@@ -90,6 +90,16 @@ public class WidgetActionActivity extends Activity {
             finish();
             return;
         }
+        // ⚠ 分发前先探一次 root：组件点一下就走本页，不进主界面，本进程可能没探过。
+        //   不探的话下面那道 isReady 闸门会把有 root 的用户当成没授权弹掉；
+        //   异步探完再分发，动作赶在探测前跑又会读到陈旧的「未检测」状态。
+        final String act = action;
+        final String k = key;
+        RootUtil.refresh(() -> runOnUiThread(() -> dispatch(act, k)));
+    }
+
+    /** 按动作分发（root 探测完之后才跑，见 onCreate 末尾） */
+    private void dispatch(final String action, final String key) {
         if (key != null && !key.isEmpty()) {
             // ⚠ 刻意**不**在这里判 Shizuku：{@link QuickActions#run} 自己按动作决定要不要
             //   shell（needsShell），一刀切会把「一键投屏」「打开应用」这些不碰 shell 的

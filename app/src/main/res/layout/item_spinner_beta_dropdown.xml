@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Beta 页下拉「展开列表」里的一项：列表弹层是系统给的浅色底，所以这里自带深色底 + 白字，
+     否则白字落浅底上会看不见。 -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="#FF1E1E1E"
+    android:ellipsize="end"
+    android:gravity="center_vertical"
+    android:maxLines="1"
+    android:minHeight="44dp"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:textColor="#FFF0F0F0"
+    android:textSize="14sp" />

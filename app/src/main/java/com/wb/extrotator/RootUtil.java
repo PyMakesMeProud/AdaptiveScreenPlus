@@ -51,6 +51,17 @@ public final class RootUtil {
 
     private static volatile int state = ST_UNKNOWN;
 
+    /**
+     * 两次 {@link #refresh} 的最小间隔。
+     *
+     * <p>探测会真的 exec {@code su -c id}：没授权时 root 管理器弹窗、exec 阻塞到
+     * 用户点掉。冷启动时 onCreate 探完、onResume 立刻接着触发，不设间隔会弹两次窗。
+     */
+    private static final long MIN_PROBE_INTERVAL_MS = 2000L;
+
+    /** 上次探测的开始时间（{@link #request} 也记：它同样是 exec su） */
+    private static volatile long lastProbeAt = 0L;
+
     private RootUtil() {
     }
 
@@ -66,8 +77,20 @@ public final class RootUtil {
 
     /**
      * 后台探测一次状态，探完回调用线程执行 {@code done}（不会自己切 UI 线程）。
+     *
+     * <p>2 秒内重复调用直接沿用当前状态（回调照跑）：要强制重探用
+     * {@link #probeSync()}（后台线程）或 {@link #request(Runnable)}（授权按钮）。
      */
     public static void refresh(Runnable done) {
+        if (System.currentTimeMillis() - lastProbeAt < MIN_PROBE_INTERVAL_MS) {
+            Log.i(TAG, "距上次探测不足 " + MIN_PROBE_INTERVAL_MS + "ms，沿用状态 "
+                    + name(state));
+            if (done != null) {
+                done.run();
+            }
+            return;
+        }
+        lastProbeAt = System.currentTimeMillis();
         new Thread(() -> {
             state = probe();
             Log.i(TAG, "探测 => " + name(state));
@@ -82,6 +105,7 @@ public final class RootUtil {
      * 跑完刷新状态。授权后 su 不再弹窗，以后 {@link #refresh} 就是纯探测。
      */
     public static void request(Runnable done) {
+        lastProbeAt = System.currentTimeMillis();
         new Thread(() -> {
             state = probe();
             Log.i(TAG, "授权请求 => " + name(state));
@@ -89,6 +113,23 @@ public final class RootUtil {
                 done.run();
             }
         }, "root-request").start();
+    }
+
+    /**
+     * 同步探测：阻塞到探完，返回探到的状态。
+     *
+     * <p>给「下一秒就要按 {@link ShellRunner#rootReady()} 做分支」的后台线程用：
+     * DeX 启动、开机选项、侧键唤起、自动化广播、组件动作。{@link #refresh} 是异步的，
+     * 动作赶在探测完成之前发起，分支读到的还是旧状态（本进程没探过时是「未检测」）。
+     *
+     * <p>⚠ 会 exec {@code su -c id}：没授权时 root 管理器弹窗、阻塞到用户点掉。
+     * 调用方必须保证在后台线程。
+     */
+    public static int probeSync() {
+        lastProbeAt = System.currentTimeMillis();
+        state = probe();
+        Log.i(TAG, "同步探测 => " + name(state));
+        return state;
     }
 
     /** 找到的 su 绝对路径；没有返回 null */

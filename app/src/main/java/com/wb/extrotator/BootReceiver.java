@@ -51,6 +51,9 @@ public class BootReceiver extends BroadcastReceiver {
             @Override
             public void run() {
                 try {
+                    // 开机就探一次 root（用户拍板：开机弹 root 窗，阿田同款路子）。
+                    // 探到就不用在这儿干等 45 秒 Shizuku。
+                    RootUtil.probeSync();
                     for (int i = 0; i < 23; i++) {          // 23 × 2s ≈ 45s
                         if (ShellRunner.isReady()) {
                             break;

@@ -162,6 +162,8 @@ public class KeyActivity extends Activity {
         super.onStart();
         // 这一页在用的时候，别让本应用的旋转 / 分辨率那套来动显示设置（见 ExtControlMode）
         ExtControlMode.on();
+        // 侧键动作要跑 shell：探一次 root，有 root 不依赖 Shizuku
+        RootUtil.refresh(null);
     }
 
     @Override

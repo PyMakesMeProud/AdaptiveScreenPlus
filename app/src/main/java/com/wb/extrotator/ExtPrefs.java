@@ -49,6 +49,10 @@ public final class ExtPrefs {
     private static final String KEY_COVER_RECENTS_ZONE = "cover_recents_zone";
     /** 「外屏 0° 时手势条固定在左下角」勾没勾 */
     private static final String KEY_COVER_RECENTS_CORNER = "cover_recents_corner_left";
+    /** 内屏熄屏时间（ms）；-1 = 没设过，不动系统 */
+    private static final String KEY_SCREEN_OFF_INNER = "screen_off_inner";
+    /** 外屏熄屏时间（ms）；-1 = 没设过，不动系统 */
+    private static final String KEY_SCREEN_OFF_COVER = "screen_off_cover";
     /** 侧边栏贴哪一边：0 = 左，1 = 右 */
     private static final String KEY_SIDEBAR_SIDE = "cover_sidebar_side";
     /** 感应带落在这一边的哪一段：0 = 上，1 = 中，2 = 下 */
@@ -224,6 +228,22 @@ public final class ExtPrefs {
 
     public static void setCoverRecentsCornerLeft(Context c, boolean on) {
         sp(c).edit().putBoolean(KEY_COVER_RECENTS_CORNER, on).apply();
+    }
+
+    /**
+     * 「熄屏时间」里给这一屏设的值（ms）；-1 = 没设过。
+     *
+     * <p>两块屏各存一个：系统只有一份 {@code SCREEN_OFF_TIMEOUT}，窗口切到哪块屏
+     * 就把哪块的值写进系统（见 {@link ScreenOff#onWindow}）。
+     */
+    public static int screenOffMs(Context c, boolean cover) {
+        return sp(c).getInt(cover ? KEY_SCREEN_OFF_COVER : KEY_SCREEN_OFF_INNER,
+                ScreenOff.UNSET);
+    }
+
+    public static void setScreenOffMs(Context c, boolean cover, int ms) {
+        sp(c).edit().putInt(cover ? KEY_SCREEN_OFF_COVER : KEY_SCREEN_OFF_INNER, ms)
+                .apply();
     }
 
     /**

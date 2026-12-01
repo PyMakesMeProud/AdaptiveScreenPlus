@@ -90,6 +90,14 @@ public class RotationService extends Service {
      */
     public static final String ACTION_LOCK_PHONE = "com.wb.extrotator.LOCK_PHONE";
 
+    /**
+     * 重新下发「忽略应用申请的方向」这一项（内屏）。
+     *
+     * <p>和 {@link #ACTION_LOCK_PHONE} 分开是因为它可以在锁定状态不变的情况下单独改：
+     * 用户勾上/去掉那个勾选框时只动这一个设置，方向锁不用重新发一遍。
+     */
+    public static final String ACTION_FIX_TO_USER = "com.wb.extrotator.FIX_TO_USER";
+
     private static final String CH_ID = "extrot";
     private static final String CH_PROMPT = "extrot_prompt";
     private static final int NOTI_ID = 1001;
@@ -138,6 +146,12 @@ public class RotationService extends Service {
     private static final long LOCK_DIVERGE_GRACE_MS = 3000L;
     /** 检查「手机方向锁定是否被系统改动」的间隔 */
     private static final long LOCK_CHECK_MS = 2500L;
+    /**
+     * HDMI 自动切换（v4.27）两次动作之间至少隔这么久。
+     * 便携屏接口偶发「接上又掉、马上又接上」时，没有这道闸会把折叠状态来回翻；
+     * 真有这种抖动，宁可少翻一次（用户手动补一下），也别把状态机当玩具。
+     */
+    private static final long HDMI_SWITCH_GAP_MS = 5000L;
 
     /** 默认屏刚被点亮之后，允许多长时间以内用系统旋转策略给方向读数兜底 */
     private static final long POLICY_GRACE_MS = 4000L;
@@ -153,6 +167,9 @@ public class RotationService extends Service {
     private Handler handler;
     private Prefs prefs;
     private ExecutorService exec;
+
+    /** HDMI 自动切换：上一次动作的时间（防抖用，见 {@link #HDMI_SWITCH_GAP_MS}） */
+    private long lastHdmiSwitchAt = 0L;
 
     /** 手机方向稳定检测 */
     private int lastOrientKey = -1;
@@ -382,6 +399,14 @@ public class RotationService extends Service {
         }
     }
 
+    /** 「忽略应用申请的方向」勾选框一变就调这个，让内屏立刻跟上，不用等下一次锁方向 */
+    public static void applyFixToUser(Context c) {
+        try {
+            c.startService(new Intent(c, RotationService.class).setAction(ACTION_FIX_TO_USER));
+        } catch (Throwable ignored) {
+        }
+    }
+
     /**
      * 关掉手机自动旋转并把方向钉在 {@link Prefs#getPhoneRotation()} 上。
      * <p>「锁手机方向」开关打开时调用；与「方向同步」是否开启无关。
@@ -431,6 +456,9 @@ public class RotationService extends Service {
         });
 
         createChannels();
+        // 服务可能是开机广播拉起的（没经过主界面）：探一次 root，
+        // 有 root 就别在「等 Shizuku」里空转
+        RootUtil.refresh(null);
         startForeground(NOTI_ID, buildNotification("正在启动…"));
         RUNNING = true;
 
@@ -467,6 +495,8 @@ public class RotationService extends Service {
             exec.execute(() -> {
                 try {
                     ShellRunner.run("settings put system accelerometer_rotation 1");
+                    // 解锁就把内屏的 fixed-to-user-rotation 一并撤掉，别留下"应用方向永远被忽略"
+                    ShellRunner.run("wm fixed-to-user-rotation -d 0 default");
                     Log.d(TAG, "phone auto-rotate restored (keep=" + keep + ")");
                 } catch (Throwable ignored) {
                 }
@@ -475,6 +505,22 @@ public class RotationService extends Service {
                 }
             });
             return START_NOT_STICKY;
+        }
+
+        if (ACTION_FIX_TO_USER.equals(action)) {
+            // 勾选框单独变了：只动内屏这一项，方向锁不重发。
+            exec.execute(() -> {
+                try {
+                    if (prefs.isFixToUserRotation() && prefs.isLockPhoneRotation()) {
+                        ShellRunner.run("wm fixed-to-user-rotation -d 0 enabled");
+                    } else {
+                        ShellRunner.run("wm fixed-to-user-rotation -d 0 default");
+                    }
+                    Log.d(TAG, "fix-to-user → " + prefs.isFixToUserRotation());
+                } catch (Throwable ignored) {
+                }
+            });
+            return prefs.shouldKeepRunning() ? START_STICKY : START_NOT_STICKY;
         }
 
         if (ACTION_LOCK_PHONE.equals(action)) {
@@ -598,7 +644,13 @@ public class RotationService extends Service {
             try {
                 ShellRunner.run("settings put system accelerometer_rotation 0");
                 ShellRunner.run("settings put system user_rotation " + rot);
-                Log.d(TAG, "phone rotation locked to " + rot);
+                // 「忽略应用申请的方向」勾着时，内屏也走 fixed-to-user-rotation：
+                // 光靠 settings 锁方向，应用自己申请 portrait 时系统还是听应用的（QQ 就不会横过来）。
+                if (prefs.isFixToUserRotation()) {
+                    ShellRunner.run("wm fixed-to-user-rotation -d 0 enabled");
+                }
+                Log.d(TAG, "phone rotation locked to " + rot
+                        + " fixToUser=" + prefs.isFixToUserRotation());
             } catch (Throwable t) {
                 Log.e(TAG, "lock phone rotation failed", t);
             }
@@ -750,6 +802,9 @@ public class RotationService extends Service {
             sExtPresent = true;
             sPrompted = false;
             Log.d(TAG, "external display connected");
+            // HDMI 自动切换：便携屏接上 → 展开。放在最前面，折叠状态先落地，
+            // 后面按这块屏套分辨率 / 档案时才不会跟一次正在进行的拓扑变化抢。
+            hdmiAutoMaybeSwitch(true);
             // 先看看这块屏是不是存过档案 —— 存过就先按它的设置来
             boolean profiled = applyProfileIfAny(ext);
             // 再按这块屏的实际情况算出合适的分辨率，最后决定是问还是直接套
@@ -775,10 +830,49 @@ public class RotationService extends Service {
             sExtPresent = false;
             sPrompted = false;
             Log.d(TAG, "external display disconnected");
+            hdmiAutoMaybeSwitch(false);
             if (prefs.isAutoResetSize() && prefs.isSizeApplied() && prefs.isResBoundToExt()) {
                 resetSizeAsync("便携屏已拔出");
             }
         }
+    }
+
+    /**
+     * HDMI 自动切换（v4.27）：便携屏插上 → 展开模式，拔掉 → 折叠模式。
+     *
+     * <p>只在 {@link #handleExtConnection} 判出的翻转边沿上调用（含轮询兜底），
+     * 服务重启时那次「首次评估」不走这里 —— 屏本来就在，没有"刚接上"这回事。
+     *
+     * <p>三道闸：开关得开着、离上次动作得超过防抖窗口、shell 得就绪
+     * （{@code cmd device_state} 跟开机选项同一条路，root 或 Shizuku 任一即可）。
+     * 就绪不了就安静跳过，界面照旧，不弹窗不报错。
+     *
+     * <p>命令阻塞，必须丢 {@link #exec}：DisplayListener 的回调在主线程，
+     * 在那儿等 root 管理器弹窗会把整条回调链拖死。
+     */
+    private void hdmiAutoMaybeSwitch(boolean extPresent) {
+        if (!prefs.isHdmiAuto()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastHdmiSwitchAt < HDMI_SWITCH_GAP_MS) {
+            Log.d(TAG, "HDMI 自动切换：距上次动作太近，跳过");
+            return;
+        }
+        if (!ShellRunner.isReady()) {
+            Log.d(TAG, "HDMI 自动切换：shell 未就绪，跳过这一趟");
+            return;
+        }
+        lastHdmiSwitchAt = now;
+        final int target = extPresent ? DualScreen.OPENED : DualScreen.CLOSED;
+        exec.execute(() -> {
+            try {
+                DualScreen.setState(target);
+                Log.i(TAG, "HDMI 自动切换 → " + DualScreen.stateName(target));
+            } catch (Throwable t) {
+                Log.w(TAG, "HDMI 自动切换失败", t);
+            }
+        });
     }
 
     /**

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Beta 页（黑底）用的下拉「收起态」文字：白字、透明底，跟 Beta 卡片上的正文同一档字号。 -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="40dp"
+    android:ellipsize="end"
+    android:gravity="center_vertical"
+    android:maxLines="1"
+    android:paddingStart="4dp"
+    android:paddingEnd="0dp"
+    android:textColor="#FFF0F0F0"
+    android:textSize="14sp" />

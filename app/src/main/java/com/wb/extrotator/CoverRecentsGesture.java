@@ -1084,6 +1084,17 @@ public final class CoverRecentsGesture {
         return BAND_DP[idx];
     }
 
+    /**
+     * 手势条捕获带此刻占多少像素 —— 「后台卡片左右划」那一层要照着让开底部这一条
+     * （它装在下层，触摸带还在，两块区域不重叠）。
+     *
+     * <p>没装（开关关着 / 没有封面屏）时返回 0，那一层就可以用整屏。
+     */
+    static int bandPxNow() {
+        WindowManager.LayoutParams p = bandLp;
+        return p == null ? 0 : p.height;
+    }
+
     private static int dp(float v) {
         return Math.round(v * density);
     }

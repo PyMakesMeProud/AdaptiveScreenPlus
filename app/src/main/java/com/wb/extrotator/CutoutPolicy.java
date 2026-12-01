@@ -43,6 +43,13 @@ public final class CutoutPolicy {
     public static final int POL_OFF = 1;
     /** 还原成"默认"档 */
     public static final int POL_DEFAULT = 0;
+    /**
+     * 窗口<b>避开</b>挖孔（一定留黑边）。
+     *
+     * <p>外屏用它：封面屏的挖孔带在底部/侧边，让应用按完整矩形重排、把挖孔那块让出来，
+     * 应用的操作区域就不会压在摄像头下面。跟 {@link #POL_OFF} 正好相反。
+     */
+    public static final int POL_NEVER = 2;
 
     /**
      * 阿田跳过的两个包：系统设置（改了以后设置页本身可能变得不好用）与它自己。
@@ -50,6 +57,13 @@ public final class CutoutPolicy {
      * 不让它中途变形。
      */
     private static final String SKIP_SETTINGS = "com.android.settings";
+
+    /**
+     * 另外两个不能碰的包：它们同时管着内屏和外屏（状态栏、导航栏、桌面），
+     * 改了它们，内屏也跟着留黑边 / 铺满 —— 用户实测当场就看出来了。
+     */
+    private static final String SKIP_SYSTEMUI = "com.android.systemui";
+    private static final String SKIP_LAUNCHER = "com.sec.android.app.launcher";
 
     private static final Pattern LAST_WORD =
             Pattern.compile("([0-9a-fA-F]{8})\\s*'");
@@ -151,6 +165,8 @@ public final class CutoutPolicy {
                         + "while IFS= read -r LINE; do "
                         + "PKG=${LINE#package:}; PKG=$(echo \"$PKG\" | tr -d '\\r'); "
                         + "if [ -z \"$PKG\" ] || [ \"$PKG\" = \"" + SKIP_SETTINGS + "\" ] "
+                        + "|| [ \"$PKG\" = \"" + SKIP_SYSTEMUI + "\" ] "
+                        + "|| [ \"$PKG\" = \"" + SKIP_LAUNCHER + "\" ] "
                         + "|| [ \"$PKG\" = \"" + self + "\" ]; then SKIP=$((SKIP+1)); continue; fi; "
                         + "OUT=$(service call activity_task " + code
                         + " i32 0 s16 \"$PKG\" i32 " + policy + " 2>&1); "

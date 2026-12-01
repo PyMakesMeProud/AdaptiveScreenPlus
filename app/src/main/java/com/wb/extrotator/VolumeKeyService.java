@@ -79,6 +79,11 @@ public class VolumeKeyService extends AccessibilityService {
         return sInstance != null;
     }
 
+    /** 服务实例（没有就 null）—— 「外屏后台横划」注入期间摘窗再装回时找 Service 用 */
+    public static VolumeKeyService instance() {
+        return sInstance;
+    }
+
     /**
      * 让「外屏手势后台」那一层跟当前设置对齐。界面拨开关时调它。
      *

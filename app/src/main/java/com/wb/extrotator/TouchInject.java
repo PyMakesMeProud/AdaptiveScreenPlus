@@ -50,6 +50,18 @@ public final class TouchInject {
     private static Object im;
     private static Method mInject;
     private static Method mSetDisplay;
+    /** 读回事件身上的 displayId（诊断用，v493） */
+    private static Method mGetDisplay;
+    /**
+     * 真实触摸屏的 deviceId，0 = 没找到（保持虚拟设备）。
+     *
+     * <p>⭐ 为什么不用 0：v498 实测上滑 dismiss 永远不启动（横滑 RV 照滚）——
+     * 时间形态对齐真人（46ms 启动、167ms 全程）也没用。剩下的结构差异只剩事件身份：
+     * 真人事件带真实触摸屏 deviceId，我们写死 0（虚拟设备）。quickstep 的
+     * {@code TouchControllerImpl} 过滤非真实设备的触摸， dismiss 链
+     * （{@code TaskVerticalSwipeHandler}）整个不启动。换成真实 id 让它认。
+     */
+    private static int mTouchDev = 0;
     private static int fails;
 
     /** 上次探测的时刻 —— 探测失败之后隔一会儿再探一次（用户可能刚把 Shizuku 连上） */
@@ -142,10 +154,19 @@ public final class TouchInject {
 
             try {
                 mSetDisplay = MotionEvent.class.getMethod("setDisplayId", int.class);
-            } catch (Throwable ignored) {
-                // 拿不到就先不发这个 —— 本机目标是 display 0，默认值本来就对
+                Log.i(TAG, "探测·setDisplayId 反射在");
+            } catch (Throwable t) {
+                // 拿不到就先不发这个 —— displayId 还能靠 obtain 的 16 参重载直接给
                 mSetDisplay = null;
+                Log.w(TAG, "探测·setDisplayId 反射不在：" + t);
             }
+            try {
+                mGetDisplay = MotionEvent.class.getMethod("getDisplayId");
+            } catch (Throwable ignored) {
+                mGetDisplay = null;
+            }
+            mTouchDev = findTouchDevice();
+            Log.i(TAG, "触摸屏 deviceId=" + mTouchDev);
             return null;
         } catch (Throwable t) {
             return "探测报错: " + t;
@@ -166,10 +187,13 @@ public final class TouchInject {
         long now = SystemClock.uptimeMillis();
         MotionEvent ev = null;
         try {
-            ev = MotionEvent.obtain(downTime <= 0L ? now : downTime, now, action, x, y, 0);
-            ev.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-            if (mSetDisplay != null) {
-                mSetDisplay.invoke(ev, displayId);
+            ev = build(downTime <= 0L ? now : downTime, now, action, x, y, displayId);
+            if (action == MotionEvent.ACTION_DOWN && mGetDisplay != null) {
+                // 诊断：displayId 到没到事件身上（v493 排查"注了却没反应"用）
+                try {
+                    Log.i(TAG, "注入 DOWN，事件 displayId=" + mGetDisplay.invoke(ev));
+                } catch (Throwable ignored) {
+                }
             }
             Object r = mInject.invoke(im, ev, MODE_ASYNC);
             if (r instanceof Boolean && ((Boolean) r)) {
@@ -191,5 +215,70 @@ public final class TouchInject {
             }
         }
         return false;
+    }
+
+    /**
+     * 找一个真实触摸屏的 deviceId；找不到返回 0（退回虚拟设备）。
+     *
+     * <p>优先挑 {@code SOURCE_TOUCHSCREEN} 的物理设备（跳过 touchpad / 虚拟键），
+     * 多个触摸屏（折叠机内屏 + 封面屏各一个）取第一个 —— 事件路由靠 displayId，
+     * deviceId 只是让收方认出"这是真实手指"。
+     */
+    private static int findTouchDevice() {
+        try {
+            final int[] ids = InputDevice.getDeviceIds();
+            for (int id : ids) {
+                InputDevice d = InputDevice.getDevice(id);
+                if (d != null && !d.isVirtual()
+                        && (d.getSources() & InputDevice.SOURCE_TOUCHSCREEN) != 0) {
+                    return id;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "列输入设备失败：" + t);
+        }
+        return 0;
+    }
+
+    /**
+     * 造一个要注进去的事件。
+     *
+     * <p>⭐ <b>displayId 必须在 {@code obtain} 的时候就给</b>（16 参那个重载，公开 API）：
+     * 这条路的事件要经 Shizuku 的 binder 送到 shell 进程才注入，中途过一趟 Parcel ——
+     * v493 实测只靠 {@code setDisplayId} 反射，事件到 dispatcher 时 displayId 归 0，
+     * 整串全落内屏（灭屏）被丢弃，表现是"send 全成功、系统一点反应没有"。
+     * obtain 时带上 + 反射兜底，双保险。
+     *
+     * <p>deviceId 用真实触摸屏的（见 {@link #mTouchDev}）—— 写 0 的话 quickstep 的
+     * 触摸总控不认，上滑 dismiss 链整个不启动（v498 实证：横滑 RV 照滚、上滑零反应）。
+     *
+     * <p>压力给 1（不是 0）：0 压力的触摸有些控件会当没按，跟手拖动那条老路一直用 0 是
+     * 历史遗留，新造的 event 不再将就。
+     */
+    private static MotionEvent build(long downTime, long eventTime, int action,
+                                     float x, float y, int displayId) {
+        MotionEvent.PointerProperties pp = new MotionEvent.PointerProperties();
+        pp.id = 0;
+        pp.toolType = MotionEvent.TOOL_TYPE_FINGER;
+        MotionEvent.PointerCoords pc = new MotionEvent.PointerCoords();
+        pc.x = x;
+        pc.y = y;
+        pc.pressure = 1f;
+        pc.size = 1f;
+        MotionEvent ev = MotionEvent.obtain(downTime, eventTime, action, 1,
+                new MotionEvent.PointerProperties[]{pp},
+                new MotionEvent.PointerCoords[]{pc},
+                0 /*metaState*/, 0 /*buttonState*/,
+                1f /*xPrecision*/, 1f /*yPrecision*/,
+                mTouchDev /*deviceId*/, 0 /*edgeFlags*/,
+                InputDevice.SOURCE_TOUCHSCREEN, displayId,
+                0 /*flags*/, 0 /*classification*/);
+        if (mSetDisplay != null) {
+            try {
+                mSetDisplay.invoke(ev, displayId);
+            } catch (Throwable ignored) {
+            }
+        }
+        return ev;
     }
 }

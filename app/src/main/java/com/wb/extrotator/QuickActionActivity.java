@@ -47,6 +47,8 @@ public class QuickActionActivity extends Activity {
 
         // ② 必须在后台线程：这些动作里有 sleep 和 binder 调用
         new Thread(() -> {
+            // 侧键 / 快捷方式唤起时可能没经过主界面：先探 root，再跑动作
+            RootUtil.probeSync();
             final String err = QuickActions.run(getApplicationContext(), key);
             runOnUiThread(() -> {
                 String text = (err == null)

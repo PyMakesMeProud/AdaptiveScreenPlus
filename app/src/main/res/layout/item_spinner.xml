@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 下拉框「收起态」的那一行文字。系统自带的 simple_spinner_item 用的是主题默认字号
+     （One UI 下偏大），跟本界面 13~15sp 的正文不搭，所以自己定一份：14sp、单行、
+     40dp 高，跟旁边 CheckBox / 正文文字同一档。 -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="40dp"
+    android:ellipsize="end"
+    android:gravity="center_vertical"
+    android:maxLines="1"
+    android:paddingStart="4dp"
+    android:paddingEnd="0dp"
+    android:textSize="14sp" />

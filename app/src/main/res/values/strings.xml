@@ -227,10 +227,10 @@
 注意：开机瞬间 Shizuku 必须已经就绪。</string>
     <string name="info_lock_phone">锁定手机内屏的显示方向。
 
+勾选「忽略应用方向」后，应用自己申请的方向不再生效，只肯竖屏的应用也会跟着转过去。
+
 注意：在系统下拉菜单里重新打开自动旋转时，这里会自动跟回自动档。</string>
 
-
-    <string name="info_fix_to_user">外接屏忽略应用申请的方向，只按手机的实际方向旋转。\n\n仅在手机方向被锁定时可用。</string>
 
     <string name="info_calib">逐个点 0° / 90° / 180° / 270°，看哪个角度的画面是正的，再填进上面的「竖屏锁到 / 横屏锁到」。\n\n「恢复系统自动旋转」把外接屏交还给系统管理。</string>
 
@@ -239,7 +239,7 @@
 
     <string name="info_res_fields">修改内屏的分辨率，使内外屏比例一致，避免黑边或拉伸。
 
-按「宽 × 高」填写，DPI 留空或填 0 表示不修改。
+按「宽 × 高」填写，DPI 留空或填 0 表示不修改。预设栏选中只填入数值，点「立即应用」才生效。
 
 注意：系统装有 SecondScreen 等同类的应用时，请改为手动模式，两个来源同时写入会导致画面错位。</string>
 
@@ -249,14 +249,19 @@
 
     <string name="info_res_automatch">读取外接屏面板的原生像素数，转成竖屏后自动填入上面的输入框。</string>
 
+    <string name="info_osd">在内屏顶部显示一条实时状态：CPU 与 SOC 温度、CPU 频率、内存占用、屏幕刷新率。
+
+注意：需要「显示在其他应用上层」权限。</string>
+
+    <string name="info_cover_optimize">让外屏上的应用避开摄像头那块区域，画面按完整矩形重新排版。
+
+需要 Shizuku 授权；应用重启后生效。</string>
+
     <string name="info_res_timing">经「立即应用」设定的分辨率，拔屏与重启都不会清除；经插屏询问设定的，拔屏时还原。</string>
 
-    <string name="info_fold">更改手机的折叠/展开状态，需要 Shizuku 授权。</string>
+    <string name="info_hdmi_auto">识别到便携屏接入时自动切到展开模式，拔掉时切回折叠模式。\n\n注意：切换折叠状态需要 root 或 Shizuku 授权。</string>
 
-    <string name="info_shizuku">部分功能需要 adb 或 root 权限。adb 权限经 Shizuku 提供：在 Shizuku 里授权本应用并保持它运行。</string>
-    <string name="info_root">有 root（KernelSU / Magisk）时，点「Root 授权」并在弹窗里允许，即可以 root 身份执行命令。没有 root 不影响其他功能。</string>
-
-    <string name="info_realtime">各项屏幕参数与本应用权限的当前值。</string>
+    <string name="info_priv">执行调整显示与折叠状态等系统级命令，需要 root 或 Shizuku 授权。\n\n注意：两者任一即可，不必都配置。</string>
 
     <string name="dual_about_mode">关于双屏模式</string>
     <string name="info_onekey">切到内外屏并发，并在封面屏放一张副屏桌面，点图标就在那块屏打开应用。
@@ -265,14 +270,10 @@
 
 
 
-    <string name="info_launcher">封面屏上的一块应用网格，点图标直接在那块屏打开，不必先翻开手机。
-
-注意：启动应用与卸载都需要 Shizuku 授权。</string>
-
-    <string name="info_launcher_page">外屏启动器的配置页：挑选应用、调整顺序与外观，改动会同步到封面屏的网格。
-
-注意：卸载应用需要 Shizuku 授权。</string>
-    <string name="info_launcher_pin">这个组件需要自行在外屏上钉一次。\n\n在「设置 → 外屏」中勾选「外屏启动器」（也可能写作「小组件」或「外屏应用」），合上手机，在外屏翻到小组件那一页；若没有，点页面上的「+」，在列表里选中并拖到整页放好。\n\n只需钉一次，之后在配置页里勾选或取消应用，这块网格会自行更新。</string>
+    <string name="info_widget_cover">本应用可放置在外屏桌面的小组件，添加后点组件上的图标即可使用。\n\n注意：添加需在系统的封面屏小组件页操作，本应用无法代为添加。</string>
+    <string name="info_launcher_page">选择外屏启动器里显示的应用。\n\n点一下图标加入或移出，长按拖动调整顺序。\n\n注意：改完后外屏上的启动器会自动更新，不用重新添加小组件。</string>
+    <string name="widget_cover_intro_title">可放到外屏的小组件</string>
+    <string name="widget_cover_intro">外屏启动器、双屏快捷面板、老虎机、自定义操作、手机状态。</string>
 
     <string name="info_profile">按屏幕身份记住每块外接显示器的参数，下次认出这块屏时自动套用。
 
@@ -295,6 +296,15 @@
     <string name="info_cover_autorot">外屏画面随重力方向自动旋转。
 
 注意：需要 Shizuku 和无障碍权限。</string>
+    <string name="info_cover_ime">让封面屏用上三星键盘以外的输入法。
+
+用法：
+· 先在下方勾选要放行的输入法，再打开开关。
+· 把想用的输入法设为当前输入法。
+
+注意：
+· 需先安装 Vector 框架，并在其管理器中启用本模块，作用域为系统框架。
+· 封面屏上键盘的大小由输入法自身决定，可能偏大或偏小。</string>
     <string name="info_beta_cmd">把实体按键与自写指令统一接到这里。选好按键与动作后，按卡片上的按钮到系统里完成接入。\n\n自定义指令在下面那张卡片中维护。</string>
     <string name="info_beta_key">把动作绑到电源键与音量键上。
 

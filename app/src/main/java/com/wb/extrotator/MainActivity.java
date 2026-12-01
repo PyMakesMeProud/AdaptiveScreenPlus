@@ -72,17 +72,22 @@ public class MainActivity extends Activity {
 
     private Prefs prefs;
     private DisplayManager dm;
+    /** 内屏分辨率预设的当前列表，顺序就是下拉里的顺序 */
+    private java.util.List<ResPresets.Preset> resPresets;
+    /** 重建下拉的瞬间挡住 onItemSelected，别自己触发自己把输入框写回去 */
+    private boolean presetBinding;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
-    private TextView tvShizuku, tvRoot, tvInfo, tvLog, tvResState, tvResHint;
+    private TextView tvPriv, tvLog, tvResState, tvResHint;
     private Switch swEnable, swResAsk, swResAutoReset, swResAutoMatch;
+    /** 性能悬浮窗（内屏顶部状态条） */
+    private Switch swOsd;
     private Button btnResToggle;
     private RadioGroup rgTabs;
     private LinearLayout panelAuto, panelRes, panelState;
-    private Spinner spPortrait, spLandscape, spScreenDir, spBootMode;
-    private CheckBox cbFixToUser;
+    private Spinner spPortrait, spLandscape, spScreenDir, spBootMode, spResPreset;
+    private CheckBox cbFixToUser, cbHdmiAuto;
     private EditText etResW, etResH, etResDpi;
-    private TextView tvFoldState;
 
     /** 刷新率小节的最高 / 最低下拉 */
     private Spinner spPeakHz, spMinHz;
@@ -90,7 +95,7 @@ public class MainActivity extends Activity {
 
     /** 选项卡 1 · 授权与状态 里的「快捷操作」 */
     private Switch swQASync;
-    /** 同一排里的「外屏自动旋转」（v4.23）。跟 swQASync 是两件事，一个管内屏方向、一个管封面屏 */
+    /** 同一排里的「重力旋转」（v4.23 立项时叫「外屏自动旋转」，v4.27 改名）。跟 swQASync 是两件事，一个管内屏方向、一个管封面屏 */
     private Switch swQACoverRot;
 
     /** 「授权与状态 → 快捷操作」里那个「打开无线调试」按钮（v4.20 是开关，v4.22 改成按钮） */
@@ -98,7 +103,7 @@ public class MainActivity extends Activity {
 
     /** 选项卡 4 · 双屏 */
     private LinearLayout panelDual;
-    private TextView tvDualState, tvSubState, tvDexInfo;
+    private TextView tvDualState, tvDexInfo;
 
     /** 选项竖卡 · 按外接屏保存设置（每项一行、「已保存」与「当前」左右两列对比） */
     private TextView tvProfileHead;
@@ -123,7 +128,7 @@ public class MainActivity extends Activity {
     private final Runnable uiTick = new Runnable() {
         @Override
         public void run() {
-            updateInfo();
+            refreshStates();
             // 服务那头也会改设置（例如接屏时自动套用该屏的档案），界面必须跟着回读
             syncFromPrefs();
             // 「按外接屏保存设置」那栏要跟着插拔实时变，但它只在自动旋转页可见时才需要刷
@@ -136,7 +141,7 @@ public class MainActivity extends Activity {
 
     private final Shizuku.OnRequestPermissionResultListener permListener =
             (requestCode, grantResult) -> runOnUiThread(() -> {
-                refreshShizukuState();
+                refreshPrivState();
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
                     toast("Shizuku 授权成功");
                     if (prefs.shouldKeepRunning()) {
@@ -148,10 +153,10 @@ public class MainActivity extends Activity {
             });
 
     private final Shizuku.OnBinderReceivedListener binderReceivedListener =
-            () -> runOnUiThread(this::refreshShizukuState);
+            () -> runOnUiThread(this::refreshPrivState);
 
     private final Shizuku.OnBinderDeadListener binderDeadListener =
-            () -> runOnUiThread(this::refreshShizukuState);
+            () -> runOnUiThread(this::refreshPrivState);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -161,9 +166,7 @@ public class MainActivity extends Activity {
         prefs = new Prefs(this);
         dm = (DisplayManager) getSystemService(DISPLAY_SERVICE);
 
-        tvShizuku = findViewById(R.id.tvShizuku);
-        tvRoot = findViewById(R.id.tvRoot);
-        tvInfo = findViewById(R.id.tvInfo);
+        tvPriv = findViewById(R.id.tvPriv);
         tvLog = findViewById(R.id.tvLog);
         tvResState = findViewById(R.id.tvResState);
         tvResHint = findViewById(R.id.tvResHint);
@@ -176,6 +179,7 @@ public class MainActivity extends Activity {
         swResAsk = findViewById(R.id.swResAsk);
         swResAutoReset = findViewById(R.id.swResAutoReset);
         swResAutoMatch = findViewById(R.id.swResAutoMatch);
+        swOsd = findViewById(R.id.swOsd);
         rgTabs = findViewById(R.id.rgTabs);
         panelAuto = findViewById(R.id.panelAuto);
         panelRes = findViewById(R.id.panelRes);
@@ -185,10 +189,11 @@ public class MainActivity extends Activity {
         spScreenDir = findViewById(R.id.spScreenDir);
         spBootMode = findViewById(R.id.spBootMode);
         cbFixToUser = findViewById(R.id.cbFixToUser);
+        cbHdmiAuto = findViewById(R.id.cbHdmiAuto);
         etResW = findViewById(R.id.etResW);
         etResH = findViewById(R.id.etResH);
         etResDpi = findViewById(R.id.etResDpi);
-        tvFoldState = findViewById(R.id.tvFoldState);
+        spResPreset = findViewById(R.id.spResPreset);
         spPeakHz = findViewById(R.id.spPeakHz);
         spMinHz = findViewById(R.id.spMinHz);
         tvHzState = findViewById(R.id.tvHzState);
@@ -213,7 +218,6 @@ public class MainActivity extends Activity {
 
         panelDual = findViewById(R.id.panelDual);
         tvDualState = findViewById(R.id.tvDualState);
-        tvSubState = findViewById(R.id.tvSubState);
         tvDexInfo = findViewById(R.id.tvDexInfo);
 
         try {
@@ -247,22 +251,20 @@ public class MainActivity extends Activity {
         bindInfo(R.id.iSwEnable, "自动方向同步", R.string.info_sync);
         bindInfo(R.id.iQASync, "自适应旋转", R.string.info_sync);
         bindInfo(R.id.iQAAdbWifi, "无线调试", R.string.info_adb_wifi);
-        bindInfo(R.id.iQACoverRot, "外屏自动旋转", R.string.info_cover_autorot);
+        bindInfo(R.id.iQACoverRot, "重力旋转", R.string.info_cover_autorot);
         bindInfo(R.id.iQACast, "一键投屏", R.string.info_qa_cast);
         bindInfo(R.id.iSwLockPhone, "屏幕方向", R.string.info_lock_phone);
         bindInfo(R.id.iBootMode, "开机选项", R.string.info_boot_mode);
-        bindInfo(R.id.iFixToUser, "强制忽略应用申请的方向", R.string.info_fix_to_user);
         bindInfo(R.id.iCalib, "手动校准", R.string.info_calib);
         bindInfo(R.id.iRepair, "修复画面", R.string.info_repair);
         bindInfo(R.id.iProfile, "保存参数设置", R.string.info_profile);
         bindInfo(R.id.iResFields, "分辨率与 DPI", R.string.info_res_fields);
+        bindInfo(R.id.iOsd, "性能悬浮窗", R.string.info_osd);
         bindInfo(R.id.iRefreshRate, "刷新率", R.string.info_refresh_rate);
         bindInfo(R.id.iResAutoMatch, "分辨率自动加载", R.string.info_res_automatch);
         bindInfo(R.id.iResTiming, "接管时机", R.string.info_res_timing);
-        bindInfo(R.id.iFold, "折叠/展开模式切换", R.string.info_fold);
-        bindInfo(R.id.iShizuku, "Shizuku", R.string.info_shizuku);
-        bindInfo(R.id.iRoot, "Root", R.string.info_root);
-        bindInfo(R.id.iRealtime, "实时状态", R.string.info_realtime);
+        bindInfo(R.id.iPriv, "授权状态", R.string.info_priv);
+        bindInfo(R.id.iHdmiAuto, "HDMI 自动切换", R.string.info_hdmi_auto);
         // 双屏模式那条说明从独立的 ⓘ 搬到「副屏状态」行尾的文字入口上；
         // 副屏管理的小标题撤了，它那条说明就挂在这儿（跟副屏状态挨着）
         bindInfo(R.id.tvAboutDual, "关于双屏模式", R.string.info_onekey);
@@ -287,8 +289,9 @@ public class MainActivity extends Activity {
             setSyncEnabled(isChecked);
         });
 
-        // ---- 外屏自动旋转（v4.23）。跟上面那个「自适应旋转」是两件事：那个管的还是内屏那边的
-        //      方向同步，这个管封面屏 —— 外屏原生不跟手机转，靠加速度计判横竖 + 下发旋转命令。
+        // ---- 重力旋转（v4.23 立项时叫「外屏自动旋转」，v4.27 改名，Beta 页同步）。
+        //      跟上面那个「自适应旋转」是两件事：那个管的还是内屏那边的方向同步，这个管封面屏 ——
+        //      外屏原生不跟手机转，靠加速度计判横竖 + 下发旋转命令。
         //      下发要发 shell，丢后台。
         //      ⚠ 先 setChecked 再挂监听，回读那一下用 binding 压住（本类通例）。
         if (swQACoverRot != null) {
@@ -306,7 +309,7 @@ public class MainActivity extends Activity {
                         if (err != null) {
                             toast(err);
                         } else {
-                            toast(isChecked ? "外屏自动旋转：开" : "外屏自动旋转：关");
+                            toast(isChecked ? "重力旋转：开" : "重力旋转：关");
                         }
                         syncQuickCoverRotSwitch();
                     });
@@ -326,11 +329,28 @@ public class MainActivity extends Activity {
         // ---- 开机选项（在「授权与状态」页）
         bindSpinner(spBootMode, BOOT_VALS, BOOT_LABS, prefs.getBootMode(), prefs::setBootMode);
 
+        // ---- HDMI 自动切换（v4.27）：便携屏插上自动展开、拔掉自动折叠。勾上就确保
+        //   RotationService 在跑 —— 监测插拔得有个常驻的东西盯着（见服务的 DisplayListener）。
+        //   取消勾选不停服务：别的功能可能还指着它。
+        cbHdmiAuto.setChecked(prefs.isHdmiAuto());
+        cbHdmiAuto.setOnCheckedChangeListener((b, on) -> {
+            if (binding) {
+                return;
+            }
+            prefs.setHdmiAuto(on);
+            if (on) {
+                RotationService.start(this);
+            }
+            toast(on ? "HDMI 自动切换：开" : "HDMI 自动切换：关");
+        });
+
         cbFixToUser.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (binding) {
                 return;
             }
             prefs.setFixToUserRotation(isChecked);
+            // 勾/取消都立刻下发到内屏，不用等下一次锁方向；没锁定时服务那边会自己忽略这项
+            RotationService.applyFixToUser(this);
             onSettingChanged();
         });
 
@@ -355,6 +375,31 @@ public class MainActivity extends Activity {
         etResW.addTextChangedListener(resWatcher);
         etResH.addTextChangedListener(resWatcher);
         etResDpi.addTextChangedListener(resWatcher);
+
+        // ---- 分辨率预设（原生 / 1080p / 2k / 4k + 自己存的几种）
+        //   选中只把三个数值填进输入框 —— 跟手动填数字走同一条路，不在这里直接下命令，
+        //   免得点一下下拉屏幕就闪一下。
+        int[] phys = physicalSize();
+        resPresets = ResPresets.load(this, phys[0], phys[1], phys[2]);
+        rebuildPresetSpinner(currentPresetIndex());
+        spResPreset.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                if (presetBinding || pos < 0 || pos >= resPresets.size()) {
+                    return;
+                }
+                ResPresets.Preset p = resPresets.get(pos);
+                etResW.setText(String.valueOf(p.w));
+                etResH.setText(String.valueOf(p.h));
+                etResDpi.setText(String.valueOf(p.dpi));
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        findViewById(R.id.btnSavePreset).setOnClickListener(v -> savePresetFromFields());
+        findViewById(R.id.btnDelPreset).setOnClickListener(v -> deleteCurrentPreset());
 
         btnResToggle.setOnClickListener(v -> {
             saveResFields();
@@ -388,6 +433,37 @@ public class MainActivity extends Activity {
             toast(isChecked ? "接入便携屏时会自动套用它的分辨率（横屏转竖屏）"
                     : "已关闭自动套用，将一直使用你填的分辨率");
         });
+
+        // ---- 性能悬浮窗（内屏顶部的状态条）
+        swOsd.setChecked(prefs.isOsdOn());
+        swOsd.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (binding) {
+                return;
+            }
+            if (!isChecked) {
+                prefs.setOsdOn(false);
+                OsdOverlay.hide();
+                return;
+            }
+            if (!Settings.canDrawOverlays(this)) {
+                toast("先授予「显示在其他应用上层」权限");
+                requestOverlayPermission();
+                resetOsdSwitch();
+                return;
+            }
+            boolean ok = OsdOverlay.show(this, Display.DEFAULT_DISPLAY);
+            if (ok) {
+                prefs.setOsdOn(true);
+                toast("性能悬浮窗已开启");
+            } else {
+                toast("悬浮窗挂载失败，检查一下悬浮窗权限");
+                resetOsdSwitch();
+            }
+        });
+        // 上次开着的话把窗口挂回来 —— 进程重启后覆盖窗不会自己回来
+        if (prefs.isOsdOn() && Settings.canDrawOverlays(this)) {
+            OsdOverlay.show(this, Display.DEFAULT_DISPLAY);
+        }
 
         // 手动读一次当前接着的便携屏的分辨率填进输入框
         findViewById(R.id.btnResFromExt).setOnClickListener(v -> fillResFromExt());
@@ -423,7 +499,6 @@ public class MainActivity extends Activity {
 
         // ---- 折叠模式（直接覆盖系统的 DeviceStateManager）
         findViewById(R.id.btnFoldToggle).setOnClickListener(v -> onFoldToggle());
-        findViewById(R.id.btnStateAuto).setOnClickListener(v -> onDeviceStateReset());
 
         // ---- 双屏选项卡：一键把外屏变成副屏桌面
         // 这里刻意只留一个按钮：切并发、点亮外屏、投副屏桌面是一条龙做完的；
@@ -446,7 +521,7 @@ public class MainActivity extends Activity {
 
         // ---- 授权按钮
         findViewById(R.id.btnGrant).setOnClickListener(v -> {
-            refreshShizukuState();
+            refreshPrivState();
             if (!ShellRunner.isBinderAlive()) {
                 toast("Shizuku 服务未运行，请先在 Shizuku App 里启动服务");
                 return;
@@ -475,11 +550,11 @@ public class MainActivity extends Activity {
                 return;
             }
             if (!RootUtil.hasSu()) {
-                toast("没检测到 root（su），此栏用不到");
+                toast("没检测到 root（su）");
                 return;
             }
             toast("已在请求 root 授权，请在 root 管理器弹窗里允许");
-            RootUtil.refresh(() -> runOnUiThread(this::refreshRootState));
+            RootUtil.refresh(() -> runOnUiThread(this::refreshPrivState));
         });
 
         // ---- 手动测试
@@ -522,11 +597,10 @@ public class MainActivity extends Activity {
         binding = false;
 
         updateResToggleUi();
-        refreshSubState();
-        refreshShizukuState();
+        refreshPrivState();
         // ⚠ Root 探测会 exec 一次 su：没授权时 root 管理器弹窗、exec 阻塞到用户点掉，
         //   所以必须走 RootUtil.refresh 的后台线程，回调再切回 UI 线程刷文本。
-        RootUtil.refresh(() -> runOnUiThread(this::refreshRootState));
+        RootUtil.refresh(() -> runOnUiThread(this::refreshPrivState));
 
         // 第一次打开这个应用时，先把「这套东西能干什么」说清楚（见 maybeShowIntro）
         maybeShowIntro();
@@ -600,9 +674,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        refreshShizukuState();
-        refreshSubState();
-        refreshDualState(true);
+        refreshPrivState();
+        // root 状态只在 onCreate 探过一次的话，在 KernelSU 里刚授权完回来仍是「未授权」。
+        // 每次回前台重探（2 秒内重复调用自动节流，不会连弹 root 窗）。
+        RootUtil.refresh(() -> runOnUiThread(this::refreshPrivState));
+        refreshDualState();
         refreshProfileUi();
         // 自愈：开关是开着的、Shizuku 也拿到了权限，但服务没在跑
         // （例如刚覆盖安装完、或系统回收过进程）→ 打开界面就把它拉起来
@@ -672,6 +748,130 @@ public class MainActivity extends Activity {
         return w >= MIN_RES && h >= MIN_RES && w <= 10000 && h <= 10000;
     }
 
+    // ------------------------------------------------------- 分辨率预设
+
+    /**
+     * 内屏面板的原生宽高与当前密度。
+     *
+     * <p>用物理模式的宽高而不是 {@code getRealSize}：后者给的是 {@code wm size} 覆盖之后的值，
+     * 拿它当「原生」会把用户改过的尺寸再存成一条预设。
+     */
+    private int[] physicalSize() {
+        try {
+            Display d = dm.getDisplay(Display.DEFAULT_DISPLAY);
+            if (d != null) {
+                Display.Mode m = d.getMode();
+                if (m != null && m.getPhysicalWidth() > 0 && m.getPhysicalHeight() > 0) {
+                    return new int[]{m.getPhysicalWidth(), m.getPhysicalHeight(),
+                            getResources().getDisplayMetrics().densityDpi};
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return new int[]{0, 0, 0};
+    }
+
+    /** 当前输入框里的三个数对得上哪条预设；对不上就停在第一条 */
+    private int currentPresetIndex() {
+        int w = parseInt(etResW.getText().toString(), 0);
+        int h = parseInt(etResH.getText().toString(), 0);
+        int dpi = parseInt(etResDpi.getText().toString(), 0);
+        for (int i = 0; i < resPresets.size(); i++) {
+            ResPresets.Preset p = resPresets.get(i);
+            if (p.w == w && p.h == h && p.dpi == dpi) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    /** 按当前列表重建下拉，并把选中项指到 selectIndex */
+    private void rebuildPresetSpinner(int selectIndex) {
+        String[] labels = new String[resPresets.size()];
+        for (int i = 0; i < resPresets.size(); i++) {
+            labels[i] = resPresets.get(i).label();
+        }
+        ArrayAdapter<String> ad = new ArrayAdapter<>(this, R.layout.item_spinner, labels);
+        ad.setDropDownViewResource(R.layout.item_spinner_dropdown);
+        presetBinding = true;
+        spResPreset.setAdapter(ad);
+        if (selectIndex >= 0 && selectIndex < labels.length) {
+            spResPreset.setSelection(selectIndex, false);
+        }
+        presetBinding = false;
+    }
+
+    /** 把当前三个输入框的值收成一条预设：先弹个对话框让用户起名，默认给「宽×高」 */
+    private void savePresetFromFields() {
+        if (!resFieldsValid()) {
+            toast("宽高至少 " + MIN_RES);
+            return;
+        }
+        final int w = parseInt(etResW.getText().toString(), 0);
+        final int h = parseInt(etResH.getText().toString(), 0);
+        final int dpi = parseInt(etResDpi.getText().toString(), 0);
+        for (ResPresets.Preset p : resPresets) {
+            if (p.w == w && p.h == h && p.dpi == dpi) {
+                toast("这组参数已经存过了");
+                return;
+            }
+        }
+        if (resPresets.size() >= ResPresets.MAX) {
+            toast("预设最多 " + ResPresets.MAX + " 条，先删掉几条");
+            return;
+        }
+
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        input.setText(w + "×" + h);
+        input.setSelection(input.getText().length());
+
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(input, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(this)
+                .setTitle("存为预设")
+                .setView(box)
+                .setPositiveButton("保存", (d, which) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        name = w + "×" + h;
+                    }
+                    resPresets.add(new ResPresets.Preset(name, w, h, dpi));
+                    ResPresets.save(this, resPresets);
+                    rebuildPresetSpinner(resPresets.size() - 1);
+                    toast("已存为预设：" + name);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 删预设：弹出整个列表让用户点，点哪条删哪条 —— 别按当前选中项闷头删 */
+    private void deleteCurrentPreset() {
+        if (resPresets.isEmpty()) {
+            toast("没有可删的预设");
+            return;
+        }
+        final String[] labels = new String[resPresets.size()];
+        for (int i = 0; i < resPresets.size(); i++) {
+            labels[i] = resPresets.get(i).label();
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("删除预设")
+                .setItems(labels, (d, which) -> {
+                    String name = resPresets.get(which).name;
+                    ResPresets.removeAt(this, resPresets, which);
+                    rebuildPresetSpinner(Math.max(0, which - 1));
+                    toast("已删除预设：" + name);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     /**
      * 打开/关闭内屏分辨率接管。
      *
@@ -702,7 +902,7 @@ public class MainActivity extends Activity {
             toast("已关闭分辨率接管，内屏还原原生");
         }
         updateResToggleUi();
-        updateInfo();
+        refreshStates();
     }
 
     /** 实际会写进内屏的尺寸文字（已转竖屏） */
@@ -830,8 +1030,8 @@ public class MainActivity extends Activity {
             labels[i] = String.format(Locale.US, "%.0f Hz", modes[i]);
         }
         ArrayAdapter<String> ad = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, labels);
-        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                R.layout.item_spinner, labels);
+        ad.setDropDownViewResource(R.layout.item_spinner_dropdown);
         spPeakHz.setAdapter(ad);
         spMinHz.setAdapter(ad);
         spPeakHz.setSelection(nearestIndex(modes, RefreshRate.readPeak(this)), false);
@@ -882,8 +1082,8 @@ public class MainActivity extends Activity {
     }
 
     private void bindSpinner(Spinner sp, int[] values, String[] labels, int current, IntSetter setter) {
-        ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, labels);
-        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        ArrayAdapter<String> ad = new ArrayAdapter<>(this, R.layout.item_spinner, labels);
+        ad.setDropDownViewResource(R.layout.item_spinner_dropdown);
         sp.setAdapter(ad);
         int idx = 0;
         for (int i = 0; i < values.length; i++) {
@@ -908,13 +1108,24 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** 悬浮窗没挂上时把开关退回去（binding 挡住回调，别再把状态写回去） */
+    private void resetOsdSwitch() {
+        prefs.setOsdOn(false);
+        binding = true;
+        swOsd.setChecked(false);
+        binding = false;
+    }
+
     private void updateVisibility() {
         // 「同步模式」删掉之后，两个落点角度没有"另一种模式"要避让了，常驻显示。
         // ⚠ 条件从"固定角度模式"改成"手机方向被锁住"。
-        // 它管的是外接屏要不要理会应用自己申请的方向，而"用户方向"正是手机那一边锁的那个 ——
-        // 手机自己在自动旋转时，这项没有可依的方向，摆出来只会让人以为它此刻在管着事。
-        findViewById(R.id.rowFixToUser).setVisibility(
+        // 它管的是应用自己申请的方向要不要被忽略 —— 没有锁定的方向就没有"该往哪转"的答案，
+        // 所以只在锁定横屏/竖屏时露出来，顺便也避免用户勾了却什么都不会发生。
+        cbFixToUser.setVisibility(
                 prefs.isLockPhoneRotation() ? View.VISIBLE : View.GONE);
+        // 名字跟着锁定的方向走：锁横屏时它管的是"强制横屏"，锁竖屏时是"强制竖屏"。
+        // 写死一个"忽略应用方向"用户还得自己换算，不如直接把结果写在按钮上。
+        cbFixToUser.setText(prefs.getPhoneRotation() == 0 ? "强制竖屏" : "强制横屏");
     }
 
     /** 切换选项卡。索引按界面顺序：0=授权与状态，1=自动旋转，2=内屏管理，3=双屏 */
@@ -929,14 +1140,8 @@ public class MainActivity extends Activity {
             panelDual.setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
         }
         prefs.setLastTab(idx);
-        // 折叠模式整段搬到了本页（idx 0），进来就该看到真状态，
-        // 不必等用户去点一下按钮才刷。
-        if (idx == 0) {
-            refreshFoldState();
-        }
         if (idx == 3) {
-            refreshDualState(true);
-            refreshSubState();
+            refreshDualState();
         }
     }
 
@@ -1128,7 +1333,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 同一个道理，「外屏自动旋转」那一颗也去跟实况对一次 */
+    /** 同一个道理，「重力旋转」那一颗也去跟实况对一次 */
     private void syncQuickCoverRotSwitch() {
         if (swQACoverRot == null) {
             return;
@@ -1396,151 +1601,37 @@ public class MainActivity extends Activity {
         toast(rotation < 0 ? "已恢复自动旋转" : ("已锁定 " + DisplayUtil.degrees(rotation) + "°"));
     }
 
-    private void refreshShizukuState() {
-        if (tvShizuku == null) {
+    /**
+     * 特权命令通道状态（v4.27 合并）。只报「就绪 / 未就绪」，通道名跟在括号里 ——
+     * root 与 Shizuku 任一即可，具体哪条在跑对用户不重要。
+     */
+    private void refreshPrivState() {
+        if (tvPriv == null) {
             return;
         }
-        String text;
-        if (!isShizukuInstalled()) {
-            text = "Shizuku：未安装。请先安装 Shizuku（点右边按钮），它负责把 ADB 权限借给本应用。";
-        } else if (!ShellRunner.isBinderAlive()) {
-            text = "Shizuku：已安装但服务没在运行。打开 Shizuku 启动服务后回到这里。";
-        } else if (!ShellRunner.hasPermission()) {
-            text = "Shizuku：服务运行中，但本应用还没拿到授权 → 点「授权 / 重新检测」。";
+        if (ShellRunner.isReady()) {
+            tvPriv.setText("已就绪（" + (ShellRunner.rootReady() ? "root" : "Shizuku") + "）");
         } else {
-            text = "Shizuku：就绪 ✓ 已获得 shell（ADB）权限，可以下发旋转命令了。";
+            tvPriv.setText("未就绪");
         }
-        tvShizuku.setText(text);
     }
 
-    private void refreshRootState() {
-        if (tvRoot == null) {
-            return;
-        }
-        String text;
-        switch (RootUtil.state()) {
-            case RootUtil.ST_OK:
-                text = "Root：就绪 ✓ 已获得 root 权限。";
-                break;
-            case RootUtil.ST_DENIED:
-                text = "Root：检测到 root 管理器，但本应用还没授权 → 点「Root 授权 / 重新检测」。";
-                break;
-            case RootUtil.ST_NONE:
-                text = "Root：未检测到。设备没有 root（KernelSU / Magisk），此栏用不到。";
-                break;
-            default:
-                text = "Root：检测中…";
-                break;
-        }
-        tvRoot.setText(text);
-    }
-
-    private void updateInfo() {
-        if (tvInfo == null) {
-            return;
-        }
+    /**
+     * 刷新各页的状态读数。v4.27：第一页底部的「实时状态」整块去掉了（用户：感觉不需要了），
+     * 原来那段屏幕参数摘要跟着撤，只留各页自己那一两行。
+     */
+    private void refreshStates() {
         // 系统那一侧可能把「自动旋转」改回去了，先同步一下开关
         syncPhoneLockSwitch();
 
         Display def = DisplayUtil.defaultDisplay(dm);
         List<Display> ext = DisplayUtil.externalDisplays(dm);
 
-        StringBuilder sb = new StringBuilder();
-        // 这一行原来单独占一块「快捷状态」盒子，现在并进实时状态里，省一块版面
-        sb.append("屏幕：").append(DisplayUtil.isOn(def) ? "内屏亮（展开）" : "内屏灭（折叠 / 息屏）")
-                .append("　外接屏：").append(ext.isEmpty() ? "未接入" : ext.size() + " 块").append('\n');
-        // 方向判断的输入源是「真正亮着的那块内置屏」：折叠机合盖后内屏是灭的，
-        // 灭屏的 rotation 停在旧值，用它当输入会得出恒定的"竖屏"（→ 外接屏被锁到竖屏角度）。
-        Display phone = DisplayUtil.activePhoneDisplay(dm);
-        sb.append("手机方向：");
-        if (!DisplayUtil.isOn(phone)) {
-            sb.append("读不到（屏幕未点亮，维持上一次判断）");
-        } else {
-            sb.append(DisplayUtil.isPhonePortrait(phone) ? "竖屏" : "横屏")
-                    .append("（依据 ").append(DisplayUtil.kindOf(dm, phone))
-                    .append(" rotation=").append(phone.getRotation()).append("）");
-        }
-        sb.append('\n');
-
-        String ov = DisplayUtil.sizeOverrideInfo(def);
-        if (ov == null) {
-            sb.append("内屏分辨率：" + DisplayUtil.sizeOf(def) + "（原生，无覆盖）\n");
-        } else {
-            sb.append("内屏分辨率：⚠ 存在覆盖 ").append(ov);
-            if (prefs.isSizeApplied()) {
-                sb.append(" ← 本应用设置\n");
-            } else {
-                sb.append(" ← 别的应用设置，点「还原原生」可清除\n");
-            }
-        }
-
-        if (ext.isEmpty()) {
-            sb.append("便携屏：未检测到\n");
-        } else {
-            for (Display d : ext) {
-                sb.append("便携屏：").append(DisplayUtil.describeFull(d)).append('\n');
-                int[] s = DisplayUtil.suggestedInternalSize(d);
-                if (s[0] > 0) {
-                    sb.append("　　　　建议内屏分辨率：").append(s[0]).append("×").append(s[1]).append('\n');
-                }
-            }
-        }
-        sb.append("方向同步：").append(prefs.isEnabled() ? "开" : "关");
-        // 连角度一起写出来。光写「开（横向）」看不出锁的是 90° 还是 270°，
-        // 跟参数表里那个「横向锁定」是同一个毛病。
-        // 以前这里写死"横向" —— 界面只能锁横向。现在多了竖屏锁定，按角度自己判。
-        sb.append("　手机方向锁定：");
-        if (prefs.isLockPhoneRotation()) {
-            int d = DisplayUtil.degrees(prefs.getPhoneRotation());
-            sb.append("开（").append(d == 0 || d == 180 ? "竖 " : "横 ").append(d).append("°）");
-        } else {
-            sb.append("关");
-        }
-        sb.append("　分辨率接管：").append(prefs.isResolutionEnabled() ? "开" : "关");
-        sb.append('\n');
-        sb.append("系统自动旋转：").append(sysAutoRotate() ? "开" : "关");
-        sb.append("　Shell：").append(ShellRunner.isReady()
-                ? (ShellRunner.rootReady() ? "就绪（root）" : "就绪（Shizuku）")
-                : "未就绪");
-        tvInfo.setText(sb.toString());
-
         if (tvResState != null) {
+            // v4.27 起只留两个事实：当前分辨率、内屏有没有被认出来（用户：全部简化）
             StringBuilder rs = new StringBuilder();
-            int cw = prefs.getResWidth();
-            int ch = prefs.getResHeight();
-            int[] eff = ScreenSizeUtil.portrait(cw, ch);
-            rs.append("填写的分辨率：").append(cw).append("×").append(ch);
-            if (cw > ch) {
-                rs.append("（横向）");
-            }
-            int dpi = prefs.getResDensity();
-            if (dpi > 0) {
-                rs.append("　DPI：").append(dpi);
-            }
-            rs.append('\n');
-            rs.append("实际写入内屏：").append(eff[0]).append("×").append(eff[1]);
-            if (cw > ch) {
-                rs.append("　← 已自动转成竖屏");
-            }
-            rs.append('\n');
-            if (ov == null) {
-                rs.append("当前状态：内屏为原生分辨率（未覆盖）");
-            } else if (prefs.isSizeApplied()) {
-                rs.append("当前状态：已由本应用覆盖为 ").append(ov);
-            } else {
-                rs.append("当前状态：被其他应用覆盖 ").append(ov);
-            }
-            if (prefs.isSizeApplied()) {
-                rs.append(prefs.isResBoundToExt() ? "（便携屏接入时自动加的）" : "（手动应用，不会自动还原）");
-            }
-            rs.append('\n');
-            boolean overlay = false;
-            try {
-                overlay = Settings.canDrawOverlays(this);
-            } catch (Throwable ignored) {
-            }
-            rs.append("弹窗权限：").append(overlay ? "已授予（可直接弹对话框）"
-                    : "未授予（退化为横幅通知，点「授予弹窗权限」可开启）");
+            rs.append("当前分辨率：").append(DisplayUtil.sizeOf(def)).append('\n');
+            rs.append("内屏：").append(def == null ? "未识别" : "已识别");
             tvResState.setText(rs.toString());
         }
 
@@ -1566,20 +1657,11 @@ public class MainActivity extends Activity {
 
         // 停在「双屏」页时才刷它，避免每秒白跑
         if (panelDual != null && panelDual.getVisibility() == View.VISIBLE) {
-            refreshDualState(false);
+            refreshDualState();
         }
 
         String log = RotationService.LAST_LOG;
         tvLog.setText(log == null || log.isEmpty() ? "（暂无执行记录）" : log);
-    }
-
-    private boolean isShizukuInstalled() {
-        try {
-            getPackageManager().getPackageInfo("moe.shizuku.privileged.api", 0);
-            return true;
-        } catch (Throwable t) {
-            return false;
-        }
     }
 
     private void openShizuku() {
@@ -1659,52 +1741,9 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 toast(target < 0 ? "切换失败：没有 Shizuku 授权"
                         : "已切到「" + DualScreen.stateName(target) + "」");
-                refreshFoldState();
+                refreshDualState();
             });
         }, "extrot-fold").start();
-    }
-
-    /** 交还给折叠传感器（清掉覆盖，恢复自动） */
-    private void onDeviceStateReset() {
-        if (!requireShell()) {
-            return;
-        }
-        new Thread(() -> {
-            DualScreen.resetState();
-            runOnUiThread(() -> {
-                toast("已交还给折叠传感器（恢复自动）");
-                refreshFoldState();
-            });
-        }, "extrot-dsr").start();
-    }
-
-    /** 读一次当前折叠状态刷新到界面（会起线程，别放进每秒刷新的循环里） */
-    private void refreshFoldState() {
-        if (tvFoldState == null) {
-            return;
-        }
-        if (!ShellRunner.isReady()) {
-            tvFoldState.setText("折叠状态：需要先完成 Shizuku 授权");
-            return;
-        }
-        new Thread(() -> {
-            final int st = DualScreen.readDeviceState();
-            final int phy = DualScreen.readPhysicalState();
-            final boolean cover = DualScreen.isCoverMode(MainActivity.this);
-            final int exts = DisplayUtil.externalDisplays(dm).size();
-            runOnUiThread(() -> {
-                if (tvFoldState == null) {
-                    return;
-                }
-                // 三个值一起报：被别的软件改过覆盖时，"当前生效"和"折叠传感器"
-                // 会不一样，画面在哪块屏则由实际亮屏情况推出来 —— 一眼能看出谁在说谎
-                tvFoldState.setText("当前生效：" + DualScreen.stateName(st)
-                        + " [id=" + st + "]\n"
-                        + "折叠传感器：" + DualScreen.stateName(phy)
-                        + " · 画面在" + (cover ? "外屏" : "内屏") + "\n"
-                        + "外接屏数量：" + exts);
-            });
-        }, "extrot-foldq").start();
     }
 
     // ------------------------------------------------------------------ 双屏 / 副屏
@@ -1737,8 +1776,8 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 toast(ok ? "已并发点亮，副屏桌面已投到外屏"
                         : "已切到并发，但外屏没就绪；请确认手机是展开的");
-                refreshFoldState();
-                refreshDualState(false);
+                refreshDualState();
+                refreshDualState();
             });
         }, "extrot-onekey").start();
     }
@@ -1759,8 +1798,8 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 toast(ok ? "投屏控制已投到副屏，这就开始投屏"
                         : "已切到并发，但没投上去；请确认手机是展开的");
-                refreshFoldState();
-                refreshDualState(false);
+                refreshDualState();
+                refreshDualState();
             });
         }, "extrot-onekey-cast").start();
     }
@@ -1809,20 +1848,9 @@ public class MainActivity extends Activity {
             final boolean ok = DualScreen.openSecondaryHome(this, dm);
             runOnUiThread(() -> {
                 toast(ok ? "副屏桌面已投上去" : "没投上去，检查 Shizuku 与封面屏状态");
-                refreshSubState();
+                refreshDualState();
             });
         }, "extrot-sub").start();
-    }
-
-    /** 副屏管理那行的状态：封面屏在不在、id 是几 */
-    private void refreshSubState() {
-        if (tvSubState == null) {
-            return;
-        }
-        int id = CoverDisplay.id(this);
-        tvSubState.setText(id <= 0
-                ? "没找到封面屏。"
-                : ("副屏（封面屏）display=" + id + "。"));
     }
 
     /**
@@ -1908,6 +1936,9 @@ public class MainActivity extends Activity {
             tvDexInfo.setText("正在准备 DeX…");
         }
         new Thread(() -> {
+            // 先同步探一次 root：rootReady() 读的是内存状态，本进程没探过时是「未检测」，
+            // 会直接走 else 分支回一句「没有 root」—— 用户明明有 root。
+            RootUtil.probeSync();
             StringBuilder sb = new StringBuilder();
             // ① 便携屏在不在 —— 阿田同款判据：get-displays 里有 type EXTERNAL
             String ext = ShellRunner.run(
@@ -2069,55 +2100,16 @@ public class MainActivity extends Activity {
     }
 
     /** 双屏页顶部的状态文字 */
-    private void refreshDualState(boolean withFold) {
+    /**
+     * 副屏状态。v4.27 起只报一个副屏 display id（用户：状态信息栏不需要了）——
+     * 原来那段每块屏的尺寸 / 点亮情况 / 显示身份诊断是排查时用的，平时没人看。
+     */
+    private void refreshDualState() {
         if (tvDualState == null) {
             return;
         }
-        StringBuilder sb = new StringBuilder();
-        Display def = DisplayUtil.defaultDisplay(dm);
-        sb.append("内屏：ID 0 · ").append(DisplayUtil.sizeOf(def))
-                .append(" · ").append(DisplayUtil.isOn(def) ? "已点亮" : "未点亮").append('\n');
-
-        List<Display> secs = DisplayUtil.secondaryDisplays(dm);
-        if (secs.isEmpty()) {
-            sb.append("其他屏：当前一块都看不到\n");
-            sb.append("　（外屏要先点上面的「一键启动双屏」点亮；便携屏要先插上）\n");
-        } else {
-            for (Display d : secs) {
-                sb.append(DisplayUtil.kindOf(dm, d))
-                        .append("：ID ").append(d.getDisplayId())
-                        .append(" · ").append(DisplayUtil.sizeOf(d));
-                int[] n = DisplayUtil.nativeSize(d);
-                if (n[0] > 0) {
-                    sb.append(" · 原生 ").append(n[0]).append("×").append(n[1]);
-                }
-                sb.append(" · ").append(DisplayUtil.isOn(d) ? "已点亮 ✓" : "未点亮");
-                sb.append(d.getDisplayId() == coverDisplayId() ? "　← 副屏桌面投这里" : "　← 外接屏");
-                sb.append('\n');
-            }
-        }
-
-        // 诊断：每块屏的身份判据。排查「封面屏没被认出来」时就看这段。
-        // 注意这里用的是 DisplayUtil.allDisplays（按 id 探测），
-        // 因为 dm.getDisplays() 会把封面屏整个漏掉 —— 这正是当初认不出它的原因。
-        Display d0 = DisplayUtil.defaultDisplay(dm);
-        sb.append("默认屏名：").append(d0 == null ? "?" : String.valueOf(d0.getName())).append('\n');
-        try {
-            for (Display d : DisplayUtil.allDisplays(dm)) {
-                sb.append("id=").append(d.getDisplayId())
-                        .append(" 名=").append(String.valueOf(d.getName()))
-                        .append(" cutout=").append(d.getCutout() != null)
-                        .append(" flags=0x").append(Integer.toHexString(d.getFlags()))
-                        .append('\n');
-            }
-        } catch (Throwable ignored) {
-        }
-
-        tvDualState.setText(sb.toString());
-
-        if (withFold) {
-            refreshFoldState();
-        }
+        int id = CoverDisplay.id(this);
+        tvDualState.setText(id <= 0 ? "副屏：未识别到" : "副屏 display = " + id);
     }
 
     private boolean requireShell() {

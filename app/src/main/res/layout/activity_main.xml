@@ -303,7 +303,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="启用自动方向同步"
+                        android:text="自适应旋转"
                         android:textSize="16sp" />
 
                     <TextView
@@ -325,10 +325,8 @@
                     android:orientation="horizontal">
 
                     <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="屏幕方向"
-                        android:textSize="15sp" />
+                        style="@style/SectionTitle"
+                        android:text="屏幕方向" />
 
                     <TextView
                         android:id="@+id/iSwLockPhone"
@@ -339,11 +337,24 @@
                         android:layout_height="1dp"
                         android:layout_weight="1" />
 
+                    <!-- 忽略应用申请的方向：只在锁定横/竖屏时露出来。名字收短成「忽略应用方向」
+                         就是为了跟「屏幕方向」挤在同一行 —— 它原来单独占一整行，整块显得很碎。 -->
+                    <CheckBox
+                        android:id="@+id/cbFixToUser"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="0dp"
+                        android:text="强制横屏"
+                        android:textSize="13sp"
+                        android:visibility="gone" />
+
                     <Spinner
                         android:id="@+id/spScreenDir"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minWidth="130dp" />
+                        android:layout_marginStart="4dp"
+                        android:minWidth="118dp" />
                 </LinearLayout>
                 <!-- 便携屏跟随的落点角度（v4.12：从「同步模式」区挪到同步开关这一块，两项并成一排）。
                      v4.13「同步模式」整块删掉后，它就成了同步打开时唯一的外屏落点设置。
@@ -399,27 +410,6 @@
                     </LinearLayout>
                 </LinearLayout>
 
-
-                <LinearLayout
-                    android:id="@+id/rowFixToUser"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <CheckBox
-                        android:id="@+id/cbFixToUser"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="同时强制忽略应用自己申请的方向"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/iFixToUser"
-                        style="@style/InfoIcon" />
-                </LinearLayout>
 
                 <View
                     android:layout_width="match_parent"
@@ -566,6 +556,19 @@
                     <TextView
                         android:id="@+id/iResFields"
                         style="@style/InfoIcon" />
+
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
+                    <!-- 预设下拉：选一条就把宽高与 DPI 填进下面的输入框，不直接生效，
+                         要按「立即应用」才写上屏幕（跟手动填数字走同一条路）。 -->
+                    <Spinner
+                        android:id="@+id/spResPreset"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="112dp" />
                 </LinearLayout>
 
                 <!-- v4.13：分辨率与 DPI 并成一行（用户提的：三项都很短，分两行纯属浪费）。
@@ -627,6 +630,38 @@
                         android:inputType="number"
                         android:text="0"
                         android:textSize="14sp" />
+                </LinearLayout>
+
+                <!-- 预设的存 / 删：都作用在右上角那个下拉上 —— 存 = 把当前三个输入框的值
+                     收成一条；删 = 去掉下拉里当前选中的那条。 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnSavePreset"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingTop="6dp"
+                        android:paddingBottom="6dp"
+                        android:text="存为预设"
+                        android:textAllCaps="false"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnDelPreset"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:paddingTop="6dp"
+                        android:paddingBottom="6dp"
+                        android:text="删除预设"
+                        android:textAllCaps="false"
+                        android:textSize="13sp" />
                 </LinearLayout>
 
                 <TextView
@@ -765,6 +800,28 @@
                     android:layout_marginTop="16dp"
                     android:background="#22000000" />
 
+                <!-- 性能悬浮窗：内屏顶端一条实时状态条（温度 / 频率 / 内存 / 刷新率）。
+                     挂的是不可触摸的覆盖窗，不影响上面任何操作。 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <Switch
+                        android:id="@+id/swOsd"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="性能悬浮窗"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:id="@+id/iOsd"
+                        style="@style/InfoIcon" />
+                </LinearLayout>
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -856,6 +913,9 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
+                <!-- 授权状态（v4.27 用户拍板合并）：Shizuku 与 root 两个类别合成一处，
+                     状态只报「就绪 / 未就绪」，通道名跟在括号里。三个按钮各管一条通道，
+                     点哪个都行，ⓘ 里写明了任一即可。 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -864,19 +924,19 @@
 
                     <TextView
                         style="@style/SectionTitle"
-                        android:text="Shizuku" />
+                        android:text="授权状态" />
 
                     <TextView
-                        android:id="@+id/iShizuku"
+                        android:id="@+id/iPriv"
                         style="@style/InfoIcon" />
                 </LinearLayout>
 
                 <TextView
-                    android:id="@+id/tvShizuku"
+                    android:id="@+id/tvPriv"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="Shizuku：检测中…"
+                    android:text="检测中…"
                     android:textSize="14sp" />
 
                 <LinearLayout
@@ -890,7 +950,9 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="授权 / 重新检测" />
+                        android:text="Shizuku 授权"
+                        android:textAllCaps="false"
+                        android:textSize="12sp" />
 
                     <Button
                         android:id="@+id/btnShizuku"
@@ -899,40 +961,19 @@
                         android:layout_marginStart="8dp"
                         android:layout_weight="1"
                         android:text="打开 Shizuku"
-                        android:textAllCaps="false" />
+                        android:textAllCaps="false"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnRootGrant"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:text="Root 授权"
+                        android:textAllCaps="false"
+                        android:textSize="12sp" />
                 </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        style="@style/SectionTitle"
-                        android:layout_marginTop="14dp"
-                        android:text="Root" />
-
-                    <TextView
-                        android:id="@+id/iRoot"
-                        style="@style/InfoIcon" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tvRoot"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="Root：检测中…"
-                    android:textSize="14sp" />
-
-                <Button
-                    android:id="@+id/btnRootGrant"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="Root 授权 / 重新检测"
-                    android:textAllCaps="false" />
 
                 <View
                     android:layout_width="match_parent"
@@ -1012,7 +1053,7 @@
                         android:layout_weight="1"
                         android:paddingTop="4dp"
                         android:paddingBottom="4dp"
-                        android:text="外屏自动旋转"
+                        android:text="重力旋转"
                         android:textSize="15sp" />
 
                     <TextView
@@ -1069,6 +1110,11 @@
                 <!-- v4.12：从「内屏管理」页整段搬来（id 一个没改，行为跟以前一模一样）。
                      v4.13：「开机后进入」原来是「快捷设置」单独一个词条，现在并进这一块的
                      状态行右边（用户提的）。实际下发的还是那套 cmd device_state，只是时机挪到开机后。 -->
+                <!-- 开机选项 + HDMI 自动切换（v4.27）。折叠模式的标签与状态行整段去掉了
+                     （用户：只需要保留折叠/展开模式切换的按钮），「恢复自动」按钮同批删除 ——
+                     不覆盖时系统本来就跟随折叠传感器。
+                     下拉挪进标题行（跟「屏幕方向」那行同一套排法：标题 + ⓘ + 弹性 + 控件），
+                     HDMI 自动切换顺延到下一行 —— 原来一行里塞着 CheckBox，下拉进来放不下。 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1078,45 +1124,16 @@
 
                     <TextView
                         style="@style/SectionTitle"
-                        android:text="折叠模式" />
-
-                    <TextView
-                        android:id="@+id/iFold"
-                        style="@style/InfoIcon" />
-
-                    <!-- v4.16：右半边。这个下拉原来光秃秃挂在状态行末尾，
-                         用户看不出它是干什么的；现在给它一个跟「折叠模式」对仗的
-                         标题，ⓘ 紧挨着挂在标题上。 -->
-                    <View
-                        android:layout_width="0dp"
-                        android:layout_height="1dp"
-                        android:layout_weight="1" />
-
-                    <TextView
-                        style="@style/SectionTitle"
                         android:text="开机选项" />
 
                     <TextView
                         android:id="@+id/iBootMode"
                         style="@style/InfoIcon" />
-                </LinearLayout>
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/tvFoldState"
+                    <View
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:alpha="0.7"
-                        android:fontFamily="monospace"
-                        android:text="折叠状态：读取中…"
-                        android:textSize="12sp" />
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
 
                     <Spinner
                         android:id="@+id/spBootMode"
@@ -1128,64 +1145,32 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/btnFoldToggle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:paddingTop="8dp"
-                        android:paddingBottom="8dp"
-                        android:text="折叠/展开模式切换"
-                        android:textSize="14sp" />
-
-                    <Button
-                        android:id="@+id/btnStateAuto"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:layout_weight="1"
-                        android:paddingTop="8dp"
-                        android:paddingBottom="8dp"
-                        android:text="恢复自动"
-                        android:textAllCaps="false"
-                        android:textSize="14sp" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginTop="16dp"
-                    android:background="#22000000" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <TextView
-                        style="@style/SectionTitle"
-                        android:text="实时状态" />
+                    <CheckBox
+                        android:id="@+id/cbHdmiAuto"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="HDMI 自动切换"
+                        android:textSize="14sp" />
 
                     <TextView
-                        android:id="@+id/iRealtime"
+                        android:id="@+id/iHdmiAuto"
                         style="@style/InfoIcon" />
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/tvInfo"
+                <Button
+                    android:id="@+id/btnFoldToggle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:background="#0F000000"
-                    android:fontFamily="monospace"
-                    android:padding="10dp"
-                    android:text="—"
-                    android:textSize="12sp" />
+                    android:layout_marginTop="8dp"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp"
+                    android:text="折叠/展开模式切换"
+                    android:textSize="14sp" />
+
             </LinearLayout>
 
             <!-- ============================================================
@@ -1272,17 +1257,6 @@
                 <!-- 副屏管理（v4.11 从 Beta 实验室搬来；v4.14 撤掉它自己的小标题）。
                      v4.17：这里原来躺着两条挨着的分隔线、中间只有这段注释 —— 删掉下面那条，
                      一条足够分开「副屏状态」与「副屏管理」两个区域（用户："两个分隔符"）。 -->
-
-                <TextView
-                    android:id="@+id/tvSubState"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:background="#0F000000"
-                    android:fontFamily="monospace"
-                    android:padding="10dp"
-                    android:text="读取中…"
-                    android:textSize="12sp" />
 
                 <Button
                     android:id="@+id/btnSubOpen"

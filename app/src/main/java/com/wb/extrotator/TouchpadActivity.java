@@ -139,6 +139,8 @@ public class TouchpadActivity extends Activity implements TouchpadView.Listener 
     protected void onStart() {
         super.onStart();
         started = true;
+        // 注入的慢路（input 命令）要 shell：探一次 root，有 root 不依赖 Shizuku
+        RootUtil.refresh(null);
         // 这一页在用的时候，别让本应用的旋转 / 分辨率那套来动显示设置（见 ExtControlMode）——
         // 否则用户看着外接屏上的镜像，画面会被当场拧 90°。
         ExtControlMode.on();

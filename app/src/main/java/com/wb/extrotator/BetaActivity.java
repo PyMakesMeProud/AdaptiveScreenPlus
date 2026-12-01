@@ -19,6 +19,10 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -26,6 +30,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.RadioGroup;
+import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -62,9 +67,10 @@ public class BetaActivity extends Activity {
     // ---- 外屏设置页的控件
     private EditText etW, etH, etDpi;
     private TextView tvCoverState;
-    private LinearLayout listPresets;
-    /** 「外屏启动器」区块的状态行（显示已勾选几个应用） */
-    private TextView tvLauncherState;
+    /** 外屏预设下拉（v4.28：列表改成下拉 + 存/删两个按钮，跟内屏管理同一套形式） */
+    private Spinner spCoverPreset;
+    /** 重建下拉的瞬间挡住 onItemSelected */
+    private boolean presetBinding;
     // ---- 指令操作页的控件
     private TextView tvAssistState, tvVolumeState;
     private LinearLayout listCustomCmds;
@@ -76,7 +82,9 @@ public class BetaActivity extends Activity {
     private TextView tvRepairBrief;
     /** 回读时我们自己拨开关的挡板，见 {@link #setNavImmSwitch} */
     private boolean navImmSyncing;
-    /** 「外屏自动旋转」那个开关的挡板：下发没成要把开关拨回去，那一下不是用户操作 */
+    /** 「外屏输入法」开关的挡板：写系统设置没成要把开关拨回去，那一下不是用户操作 */
+    private boolean coverImeSyncing;
+    /** 「重力旋转」那个开关的挡板：下发没成要把开关拨回去，那一下不是用户操作 */
     private boolean coverRotSyncing;
 
     /** 当前显示的预设列表（与文件里的那份同步） */
@@ -117,7 +125,6 @@ public class BetaActivity extends Activity {
 
         refreshCoverState();
         refreshQuickState();
-        refreshLauncherState();
         refreshEdgeState();
         maybeShowIntro();
     }
@@ -125,10 +132,10 @@ public class BetaActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // 本页二十多条命令都走 ShellRunner：探一次 root，有 root 就不依赖 Shizuku
+        RootUtil.refresh(null);
         // 从系统设置页回来时，无障碍的开启状态可能变了
         refreshQuickState();
-        // 可能刚在外屏配置页里勾完应用回来
-        refreshLauncherState();
         // 名单可能被「修复界面」那页（或阿田自用、MultiStar 本体）改过了
         refreshRepairBrief();
         // 系统里那一项可能被 NavStar 改过，回来重新对一次
@@ -172,8 +179,8 @@ public class BetaActivity extends Activity {
         bindInfo(R.id.iBetaCoverRes, "分辨率与 DPI", R.string.info_beta_cover_res);
         bindInfo(R.id.iBetaPreset, "分辨率预设", R.string.info_beta_preset);
         bindInfo(R.id.iBetaRotate, "外屏旋转", R.string.info_beta_rotate);
-        bindInfo(R.id.iBetaCoverAutoRot, "外屏自动旋转", R.string.info_cover_autorot);
-        bindInfo(R.id.iBetaLauncher, "外屏启动器", R.string.info_launcher);
+        bindInfo(R.id.iBetaCoverAutoRot, "重力旋转", R.string.info_cover_autorot);
+        bindInfo(R.id.iBetaWidget, "外屏小组件", R.string.info_widget_cover);
         bindInfo(R.id.iBetaCmd, "指令操作", R.string.info_beta_cmd);
         bindInfo(R.id.iBetaKey, "侧键操作", R.string.info_beta_key);
         bindInfo(R.id.iBetaCustom, "自定义指令", R.string.info_beta_custom);
@@ -185,6 +192,7 @@ public class BetaActivity extends Activity {
         bindInfo(R.id.iBetaGameGesture, "游戏模式", R.string.info_game_gesture);
         bindInfo(R.id.iBetaNavImm, "隐藏三键导航", R.string.info_nav_immersive);
         bindInfo(R.id.iBetaApp, "应用管理", R.string.info_repair_app);
+        bindInfo(R.id.iBetaCoverOptimize, "一键外屏应用优化", R.string.info_cover_optimize);
     }
 
     private void bindInfo(int iconId, String title, int detailRes) {
@@ -244,6 +252,36 @@ public class BetaActivity extends Activity {
             open.setOnClickListener(v -> startActivity(new Intent(this, RepairActivity.class)));
         }
 
+        // 一键外屏应用优化：给所有第三方应用下发「窗口避开挖孔」（policy=2），
+        // 让它们在外屏上按完整矩形重排、不压到摄像头。跨屏包（systemui/桌面/设置）跳过，
+        // 否则内屏也会跟着留黑边。
+        View optimize = findViewById(R.id.btnCoverAppOptimize);
+        if (optimize != null) {
+            optimize.setOnClickListener(v -> doCoverAppOptimize());
+        }
+    }
+
+    /** 下发一轮「避开挖孔」，跑在后台（几百个包，十几秒） */
+    private void doCoverAppOptimize() {
+        if (!CutoutPolicy.supported()) {
+            toast("这台机器的 Android 版本没有对应的功能号");
+            return;
+        }
+        if (!ShellRunner.isReady()) {
+            toast("请先完成 Shizuku 授权");
+            return;
+        }
+        toast("正在下发，可能要十几秒…");
+        pool.execute(() -> {
+            String out = CutoutPolicy.applyAll(this, CutoutPolicy.POL_NEVER);
+            ui.post(() -> {
+                if (out == null || out.startsWith("ERR")) {
+                    toast(out == null ? "下发失败" : out);
+                } else {
+                    toast("已下发：" + out + "（应用重启后生效）");
+                }
+            });
+        });
     }
 
     private void refreshRepairBrief() {
@@ -333,7 +371,6 @@ public class BetaActivity extends Activity {
                 toast(on ? "外屏 0° 时手势条挪到左下角" : "手势条回到正中");
             });
         }
-
 
         // 系统「导航条」设置的直达入口。手势条能不能安心接管"上滑"，
         // 取决于系统导航模式 —— 全面屏手势会在同一串触摸上再判一次。
@@ -1014,7 +1051,7 @@ public class BetaActivity extends Activity {
         etH = findViewById(R.id.etCoverH);
         etDpi = findViewById(R.id.etCoverDpi);
         tvCoverState = findViewById(R.id.tvCoverState);
-        listPresets = findViewById(R.id.listCoverPresets);
+        spCoverPreset = findViewById(R.id.spCoverPreset);
 
         View apply = findViewById(R.id.btnCoverApply);
         if (apply != null) {
@@ -1025,17 +1062,33 @@ public class BetaActivity extends Activity {
             reset.setOnClickListener(v -> confirmResetCoverSize());
         }
 
-        View addPreset = findViewById(R.id.btnPresetAdd);
-        if (addPreset != null) {
-            addPreset.setOnClickListener(v -> showPresetEditor(-1));
-        }
-        View resetPreset = findViewById(R.id.btnPresetReset);
-        if (resetPreset != null) {
-            resetPreset.setOnClickListener(v -> {
-                presets = CoverPresets.resetToDefault(this, physW, physH, physDpi);
-                renderPresets();
-                toast("已恢复默认预设");
+        // 预设下拉：选中只把三个数填进输入框，真要生效还得点「应用覆盖」——
+        // 跟内屏管理那边一个规矩，免得点一下下拉外屏就闪一下。
+        if (spCoverPreset != null) {
+            spCoverPreset.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                @Override
+                public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                    if (presetBinding || presets == null || pos < 0 || pos >= presets.size()) {
+                        return;
+                    }
+                    CoverPresets.Preset p = presets.get(pos);
+                    etW.setText(String.valueOf(p.w));
+                    etH.setText(String.valueOf(p.h));
+                    etDpi.setText(p.dpi > 0 ? String.valueOf(p.dpi) : "");
+                }
+
+                @Override
+                public void onNothingSelected(AdapterView<?> parent) {
+                }
             });
+        }
+        View savePreset = findViewById(R.id.btnCoverPresetSave);
+        if (savePreset != null) {
+            savePreset.setOnClickListener(v -> saveCoverPreset());
+        }
+        View delPreset = findViewById(R.id.btnCoverPresetDel);
+        if (delPreset != null) {
+            delPreset.setOnClickListener(v -> deleteCoverPreset());
         }
 
         View rotate = findViewById(R.id.btnCoverRotate);
@@ -1047,9 +1100,10 @@ public class BetaActivity extends Activity {
             rotateReset.setOnClickListener(v -> doCoverRotateReset());
         }
 
-        // ---- 外屏自动旋转（v4.23）。跟上面那颗「旋转 90°」是同一件事的两半：那颗手动一下
-        //      一下点，这个让外屏自己跟着手机的横竖转（外屏原生不跟手机转）。下发要发 shell，
-        //      丢后台；回来再刷一次状态行，好让上面那行度数马上变成新值。
+        // ---- 重力旋转（v4.23 立项时叫「外屏自动旋转」，v4.27 改名，主界面快捷操作同步）。
+        //      跟上面那颗「旋转 90°」是同一件事的两半：那颗手动一下一下点，这个让外屏自己
+        //      跟着手机的横竖转（外屏原生不跟手机转）。下发要发 shell，丢后台；回来再刷一次
+        //      状态行，好让上面那行度数马上变成新值。
         //      ⚠ 先 setChecked 再挂监听 —— 反了就等于"初始化那一发把用户的开关拨回去"（本页通例）。
         Switch coverAutoRot = findViewById(R.id.swCoverAutoRot);
         if (coverAutoRot != null) {
@@ -1068,7 +1122,7 @@ public class BetaActivity extends Activity {
                             coverAutoRot.setChecked(!on);
                             coverRotSyncing = false;
                         } else {
-                            toast(on ? "外屏自动旋转：开" : "外屏自动旋转：关");
+                            toast(on ? "重力旋转：开" : "重力旋转：关");
                         }
                         refreshCoverState();
                     });
@@ -1076,62 +1130,47 @@ public class BetaActivity extends Activity {
             });
         }
 
-        // ---- 外屏启动器
-        tvLauncherState = findViewById(R.id.tvLauncherState);
-
-        View openLauncher = findViewById(R.id.btnLauncherOpen);
-        if (openLauncher != null) {
-            openLauncher.setOnClickListener(v -> openLauncherConfig());
+        // ---- 外屏小组件（v4.27 由「外屏启动器」词条改来）：只剩「小组件介绍」与
+        //      「添加小组件」两颗按钮。启动器自己的配置页没堵死 —— 外屏上那个启动器
+        //      工具条带齿轮图标，点它一样进得了配置。
+        View widgetIntro = findViewById(R.id.btnWidgetIntro);
+        if (widgetIntro != null) {
+            widgetIntro.setOnClickListener(v -> showWidgetIntro());
         }
 
-        View pinHelp = findViewById(R.id.btnLauncherPin);
-        if (pinHelp != null) {
-            pinHelp.setOnClickListener(v -> showPinHelp());
-        }
-    }
-
-    /**
-     * 「打开配置页」。
-     *
-     * <p>刻意做成跟「点外屏上那个齿轮」走同一条路（{@link SecondaryLauncher#launchOwn}），
-     * 而不是本机直接 {@code startActivity}：配置页是个 GridView + 搜索框的重界面，
-     * 放在外屏上打开才能顺手看见「改完外屏长什么样」。
-     *
-     * <p>投屏不再要求 Shizuku —— 没有授权时 {@code launchOwn} 会走三星的封面屏通道；
-     * 两条都走不通才退化成普通启动（落在手机内屏），功能不残废，只是位置不对。
-     */
-    private void openLauncherConfig() {
-        int display = CoverDisplay.id(this);
-        if (display > 0) {
-            pool.execute(() -> {
-                boolean ok = SecondaryLauncher.launchOwn(this, display, CoverLauncherActivity.class);
-                if (!ok) {
-                    ui.post(() -> startActivity(new Intent(this, CoverLauncherActivity.class)));
-                }
-            });
-        } else {
-            startActivity(new Intent(this, CoverLauncherActivity.class));
+        View widgetAdd = findViewById(R.id.btnWidgetAdd);
+        if (widgetAdd != null) {
+            widgetAdd.setOnClickListener(v -> addCoverWidget());
         }
     }
 
-    /**
-     * 「怎么钉到外屏」。
-     *
-     * <p>这块只能在系统设置里手动完成，adb 代劳不了 —— 外屏托盘是三星桌面自己管的，
-     * 没有对外接口能往里塞组件。所以这里只把路径说清楚，不让用户自己找。
-     */
-    private void showPinHelp() {
+    /** 「小组件介绍」：本应用能放到外屏桌面的小组件有哪些（正文在 strings.xml） */
+    private void showWidgetIntro() {
         if (isFinishing()) {
             return;
         }
         new AlertDialog.Builder(this)
-                .setTitle("把启动器放到外屏")
-                .setMessage(R.string.info_launcher_pin)
+                .setTitle(R.string.widget_cover_intro_title)
+                .setMessage(R.string.widget_cover_intro)
                 .setPositiveButton(android.R.string.ok, null)
                 .show();
     }
 
-    /** 「外屏自动旋转」那个开关跟着实况走（在主界面快捷操作、老虎机里拨过也跟得上） */
+    /**
+     * 「添加小组件」：跳系统的封面屏小组件页。
+     *
+     * <p>外屏组件托盘归三星桌面管，没有对外的添加接口，只能让用户进系统那一页自己加 ——
+     * 这个 action 在设备上实测过（设置 → 外屏 → 小组件）。
+     */
+    private void addCoverWidget() {
+        try {
+            startActivity(new Intent("com.samsung.settings.SubScreenWidgetSettings"));
+        } catch (Throwable t) {
+            toast("没能打开系统的封面屏小组件页");
+        }
+    }
+
+    /** 「重力旋转」那个开关跟着实况走（在主界面快捷操作、老虎机里拨过也跟得上） */
     private void refreshCoverAutoRotSwitch() {
         Switch sw = findViewById(R.id.swCoverAutoRot);
         if (sw == null) {
@@ -1142,19 +1181,6 @@ public class BetaActivity extends Activity {
             coverRotSyncing = true;
             sw.setChecked(on);
             coverRotSyncing = false;
-        }
-    }
-
-    /** 刷新「外屏启动器」区块的状态行 */
-    private void refreshLauncherState() {
-        if (tvLauncherState == null) {
-            return;
-        }
-        int n = LauncherPrefs.apps(this).size();
-        if (n == 0) {
-            tvLauncherState.setText("还没勾选应用。点「打开配置页」，在外屏上勾选要显示的应用。");
-        } else {
-            tvLauncherState.setText("已勾选 " + n + " 个应用。外屏上的启动器会自动跟着变，不用重新添加组件。");
         }
     }
 
@@ -1287,71 +1313,101 @@ public class BetaActivity extends Activity {
         }
     }
 
-    // ---------------------------------------------------------------- 预设列表
+    // ---------------------------------------------------------------- 预设下拉
 
+    /** 按当前列表重建下拉（v4.28：原来的列表行改成下拉，跟内屏管理一个形式） */
     private void renderPresets() {
-        if (listPresets == null) {
+        if (spCoverPreset == null || presets == null) {
             return;
         }
-        listPresets.removeAllViews();
-        if (presets == null) {
-            return;
-        }
+        String[] labels = new String[presets.size()];
         for (int i = 0; i < presets.size(); i++) {
-            listPresets.addView(buildPresetRow(presets.get(i), i));
+            // 只放名字：这一行还要并排放存/删两个 chip 和下拉，带尺寸会把它撑爆
+            labels[i] = presets.get(i).name;
         }
-        if (presets.isEmpty()) {
-            TextView tv = new TextView(this);
-            tv.setText("还没有预设，点右上角「＋ 新增」加一条。");
-            tv.setTextColor(0x8CFFFFFF);
-            tv.setTextSize(13);
-            tv.setPadding(0, dp(6), 0, 0);
-            listPresets.addView(tv);
-        }
+        ArrayAdapter<String> ad = new ArrayAdapter<>(this,
+                R.layout.item_spinner_beta, labels);
+        ad.setDropDownViewResource(R.layout.item_spinner_beta_dropdown);
+        presetBinding = true;
+        spCoverPreset.setAdapter(ad);
+        presetBinding = false;
     }
 
-    private View buildPresetRow(final CoverPresets.Preset p, final int index) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackgroundResource(R.drawable.beta_row);
-        row.setPadding(dp(12), dp(10), dp(12), dp(10));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(6);
-        row.setLayoutParams(lp);
+    /** 把输入框里当前这组值存成一条预设：弹框起名，默认「宽×高」 */
+    private void saveCoverPreset() {
+        if (etW == null || etH == null) {
+            return;
+        }
+        final int w = parse(etW);
+        final int h = parse(etH);
+        final int dpi = parse(etDpi);
+        if (w <= 0 || h <= 0) {
+            toast("宽高要大于 0");
+            return;
+        }
+        if (presets != null) {
+            for (CoverPresets.Preset p : presets) {
+                if (p.w == w && p.h == h && p.dpi == dpi) {
+                    toast("这组参数已经存过了");
+                    return;
+                }
+            }
+            if (presets.size() >= CoverPresets.MAX) {
+                toast("预设最多 " + CoverPresets.MAX + " 条，先删掉几条");
+                return;
+            }
+        }
 
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(w + "×" + h);
+        input.setSelection(input.getText().length());
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(20), dp(10), dp(20), 0);
+        box.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        TextView name = new TextView(this);
-        name.setText(p.name);
-        name.setTextColor(0xFFF0F0F0);
-        name.setTextSize(14);
-        col.addView(name);
+        new AlertDialog.Builder(this)
+                .setTitle("存为预设")
+                .setView(box)
+                .setPositiveButton("保存", (d, which) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        name = w + "×" + h;
+                    }
+                    if (presets == null) {
+                        presets = new ArrayList<>();
+                    }
+                    presets.add(new CoverPresets.Preset(name, w, h, dpi));
+                    CoverPresets.save(this, presets);
+                    renderPresets();
+                    toast("已存为预设：" + name);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
 
-        TextView sum = new TextView(this);
-        sum.setText(p.summary());
-        sum.setTextColor(0x8CFFFFFF);
-        sum.setTextSize(12);
-        col.addView(sum);
-
-        row.addView(col);
-
-        TextView hint = new TextView(this);
-        hint.setText("点应用");
-        hint.setTextColor(0xFF7FC77F);
-        hint.setTextSize(12);
-        row.addView(hint);
-
-        row.setOnClickListener(v -> applyPreset(p));
-        row.setOnLongClickListener(v -> {
-            confirmDeletePreset(index);
-            return true;
-        });
-        return row;
+    /** 删预设：弹整个列表让用户点，别按当前选中闷头删 */
+    private void deleteCoverPreset() {
+        if (presets == null || presets.isEmpty()) {
+            toast("没有可删的预设");
+            return;
+        }
+        final String[] labels = new String[presets.size()];
+        for (int i = 0; i < presets.size(); i++) {
+            CoverPresets.Preset p = presets.get(i);
+            labels[i] = p.name + " · " + p.summary();
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("删除预设")
+                .setItems(labels, (d, which) -> {
+                    String name = presets.get(which).name;
+                    CoverPresets.removeAt(this, presets, which);
+                    renderPresets();
+                    toast("已删除预设：" + name);
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void applyPreset(CoverPresets.Preset p) {

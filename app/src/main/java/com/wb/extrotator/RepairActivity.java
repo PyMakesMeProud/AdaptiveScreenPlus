@@ -95,6 +95,8 @@ public class RepairActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // 读白名单要 shell：探一次 root，有 root 不该被「Shizuku 未就绪」弹掉
+        RootUtil.refresh(null);
         // 从别处（MultiStar / 阿田自用）改过名单再回来，看到的必须是刚读的那一份
         reload();
     }

@@ -7,6 +7,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.hardware.display.DisplayManager;
 import android.os.BatteryManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.Display;
@@ -47,6 +49,8 @@ public final class StatusMonitor {
         public long memUsedMb = -1, memTotalMb = -1;
         /** 所有 CPU 相关传感器里最高的那个；NaN = 没读到 */
         public float tempC = Float.NaN;
+        /** SOC / GPU 侧传感器的最高值（名字含 soc 或 gpu 的 zone）；NaN = 没读到 */
+        public float socTempC = Float.NaN;
         /** 主屏（内屏）当前刷新率；NaN = 没读到 */
         public float refreshHz = Float.NaN;
         /** 内屏物理分辨率，底栏用 */
@@ -82,6 +86,10 @@ public final class StatusMonitor {
     private String[][] idlePaths;
     /** CPU 相关温度传感器的 temp 路径 */
     private String[] tempPaths;
+    /** SOC / GPU 温度传感器的 temp 路径（悬浮窗里跟 CPU 温度分开显示） */
+    private String[] socTempPaths;
+    /** 没有 Activity 时的回调通道（悬浮窗常驻用） */
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     /** 各簇的 cpufreq 目录 */
     private File[] policyDirs;
     /** 各簇的最高频率（KHz），跟 policyDirs 一一对应 */
@@ -95,6 +103,17 @@ public final class StatusMonitor {
         this.host = host;
         this.cb = cb;
         this.app = host.getApplicationContext();
+        java.util.Arrays.fill(hist, -1);
+    }
+
+    /**
+     * 没有 Activity 的用法（性能悬浮窗跑在前台服务里）：回调改走主线程 Handler。
+     * ⚠ 这时 {@link #release()} 不会被界面调用，用完务必自己 {@link #stop()}。
+     */
+    public StatusMonitor(Context app, Cb cb) {
+        this.host = null;
+        this.cb = cb;
+        this.app = app.getApplicationContext();
         java.util.Arrays.fill(hist, -1);
     }
 
@@ -146,7 +165,12 @@ public final class StatusMonitor {
         s.hist = hist;
 
         final Activity a = host;
-        if (a == null || a.isFinishing() || a.isDestroyed()) {
+        if (a == null) {
+            // 悬浮窗那种没有 Activity 的场景：直接扔回主线程
+            mainHandler.post(() -> cb.onSample(s));
+            return;
+        }
+        if (a.isFinishing() || a.isDestroyed()) {
             return;
         }
         a.runOnUiThread(() -> {
@@ -234,10 +258,20 @@ public final class StatusMonitor {
     /** 温度：把所有 CPU 相关传感器里最高的那个报出来，比挑某一个 zone 更接近"烫不烫" */
     private void sampleTemp(Snap s) {
         if (tempPaths == null) {
-            tempPaths = buildTempPaths();
+            tempPaths = buildTempPaths(new String[]{"cpu"});
         }
+        if (socTempPaths == null) {
+            // SOC 的温度在三星机上一般挂在 soc / gpu 两种命名的 zone 上，两个都收
+            socTempPaths = buildTempPaths(new String[]{"soc", "gpu"});
+        }
+        s.tempC = maxTempOf(tempPaths);
+        s.socTempC = maxTempOf(socTempPaths);
+    }
+
+    /** 一组传感器里的最高温度；全读不到就是 NaN */
+    private static float maxTempOf(String[] paths) {
         float best = Float.NaN;
-        for (String p : tempPaths) {
+        for (String p : paths) {
             long milli = readLong(p, Long.MIN_VALUE);
             if (milli == Long.MIN_VALUE) {
                 continue;
@@ -250,7 +284,7 @@ public final class StatusMonitor {
                 best = c;
             }
         }
-        s.tempC = best;
+        return best;
     }
 
     private void sampleMem(Snap s) {
@@ -367,8 +401,8 @@ public final class StatusMonitor {
         return all;
     }
 
-    /** 挑出 CPU 相关的温度传感器。按名字含 cpu 筛；对不上的机型读不到，温度显示「—」 */
-    private static String[] buildTempPaths() {
+    /** 挑出名字里带任一关键词的温度传感器。对不上的机型读不到，显示「—」 */
+    private static String[] buildTempPaths(String[] keywords) {
         List<String> out = new ArrayList<>();
         File dir = new File("/sys/class/thermal");
         File[] zones = dir.listFiles();
@@ -383,8 +417,12 @@ public final class StatusMonitor {
             if (type == null) {
                 continue;
             }
-            if (type.toLowerCase(Locale.ROOT).contains("cpu")) {
-                out.add(new File(z, "temp").getAbsolutePath());
+            String lower = type.toLowerCase(Locale.ROOT);
+            for (String k : keywords) {
+                if (lower.contains(k)) {
+                    out.add(new File(z, "temp").getAbsolutePath());
+                    break;
+                }
             }
         }
         Collections.sort(out);

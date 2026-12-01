@@ -222,6 +222,8 @@ public class CoverLauncherActivity extends Activity implements DragGrid.OrderLis
     @Override
     protected void onResume() {
         super.onResume();
+        // 卸载应用要 shell：探一次 root，光有 root 不该被「需要 Shizuku」弹掉
+        RootUtil.refresh(null);
         // 从别处改过勾选的话，回来时对齐一下
         if (!loading && !all.isEmpty()) {
             rebuild();

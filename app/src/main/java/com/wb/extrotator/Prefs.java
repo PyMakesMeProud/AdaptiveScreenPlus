@@ -57,6 +57,17 @@ public final class Prefs {
         sp.edit().putBoolean("fix_to_user", v).apply();
     }
 
+    // ---------------------------------------------------------------- 性能悬浮窗
+
+    /** 内屏顶部的性能悬浮条（{@link OsdOverlay}）总开关 */
+    public boolean isOsdOn() {
+        return sp.getBoolean("osd_on", false);
+    }
+
+    public void setOsdOn(boolean v) {
+        sp.edit().putBoolean("osd_on", v).apply();
+    }
+
     // ---------------------------------------------------------------- 手机自身旋转
 
     /**
@@ -181,13 +192,14 @@ public final class Prefs {
     /**
      * 服务是否需要常驻。
      *
-     * <p>三个功能各自独立，任何一个开着就都得让服务活着：
-     * 旋转同步、分辨率接管、以及<b>手机方向锁定</b>。
-     * <p>最后一项是后来补上的 —— 以前它只跟着旋转同步走，导致"只想锁横向、
-     * 不想做方向同步"这种用法根本没法用（开关点了没反应）。
+     * <p>四个功能各自独立，任何一个开着就都得让服务活着：
+     * 旋转同步、分辨率接管、<b>手机方向锁定</b>、以及 HDMI 自动切换。
+     * <p>后两项是后来补上的 —— 以前它们只跟着旋转同步走，导致"只想锁横向、
+     * 不想做方向同步"这种用法根本没法用（开关点了没反应）；HDMI 自动切换则全靠
+     * 服务的显示事件盯着便携屏插拔，服务不在就整个瘫掉。
      */
     public boolean shouldKeepRunning() {
-        return isEnabled() || isResolutionEnabled() || isLockPhoneRotation();
+        return isEnabled() || isResolutionEnabled() || isLockPhoneRotation() || isHdmiAuto();
     }
 
     // ---------------------------------------------------------------- 开机选项
@@ -212,6 +224,20 @@ public final class Prefs {
 
     public void setBootMode(int v) {
         sp.edit().putInt("boot_mode", v).apply();
+    }
+
+    /**
+     * HDMI 自动切换：识别到便携屏接入时自动切到展开模式，拔掉时切回折叠模式。
+     *
+     * <p>跟开机选项是同一套 {@code cmd device_state} 命令，所以同样需要
+     * root 或 Shizuku 可用；两者任一即可，不必都配置。
+     */
+    public boolean isHdmiAuto() {
+        return sp.getBoolean("hdmi_auto", false);
+    }
+
+    public void setHdmiAuto(boolean v) {
+        sp.edit().putBoolean("hdmi_auto", v).apply();
     }
 
     /** 上次停留的选项卡（0=自动旋转，1=内屏分辨率，2=授权与状态） */
