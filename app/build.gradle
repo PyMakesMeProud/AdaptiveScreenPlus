@@ -10,8 +10,8 @@ android {
         applicationId "com.wb.extrotator"
         minSdk 29
         targetSdk 34
-        versionCode 94
-        versionName "4.28"
+        versionCode 95
+        versionName "4.29"
     }
 
     buildTypes {

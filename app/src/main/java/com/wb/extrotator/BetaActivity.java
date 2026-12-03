@@ -192,7 +192,7 @@ public class BetaActivity extends Activity {
         bindInfo(R.id.iBetaGameGesture, "游戏模式", R.string.info_game_gesture);
         bindInfo(R.id.iBetaNavImm, "隐藏三键导航", R.string.info_nav_immersive);
         bindInfo(R.id.iBetaApp, "应用管理", R.string.info_repair_app);
-        bindInfo(R.id.iBetaCoverOptimize, "一键外屏应用优化", R.string.info_cover_optimize);
+        bindInfo(R.id.iBetaScreenOff, "熄屏时间", R.string.info_screen_off);
     }
 
     private void bindInfo(int iconId, String title, int detailRes) {
@@ -251,37 +251,6 @@ public class BetaActivity extends Activity {
         if (open != null) {
             open.setOnClickListener(v -> startActivity(new Intent(this, RepairActivity.class)));
         }
-
-        // 一键外屏应用优化：给所有第三方应用下发「窗口避开挖孔」（policy=2），
-        // 让它们在外屏上按完整矩形重排、不压到摄像头。跨屏包（systemui/桌面/设置）跳过，
-        // 否则内屏也会跟着留黑边。
-        View optimize = findViewById(R.id.btnCoverAppOptimize);
-        if (optimize != null) {
-            optimize.setOnClickListener(v -> doCoverAppOptimize());
-        }
-    }
-
-    /** 下发一轮「避开挖孔」，跑在后台（几百个包，十几秒） */
-    private void doCoverAppOptimize() {
-        if (!CutoutPolicy.supported()) {
-            toast("这台机器的 Android 版本没有对应的功能号");
-            return;
-        }
-        if (!ShellRunner.isReady()) {
-            toast("请先完成 Shizuku 授权");
-            return;
-        }
-        toast("正在下发，可能要十几秒…");
-        pool.execute(() -> {
-            String out = CutoutPolicy.applyAll(this, CutoutPolicy.POL_NEVER);
-            ui.post(() -> {
-                if (out == null || out.startsWith("ERR")) {
-                    toast(out == null ? "下发失败" : out);
-                } else {
-                    toast("已下发：" + out + "（应用重启后生效）");
-                }
-            });
-        });
     }
 
     private void refreshRepairBrief() {
@@ -606,11 +575,17 @@ public class BetaActivity extends Activity {
             return;
         }
         final Context app = getApplicationContext();
+        final boolean coverNow = on && DualScreen.isCoverMode(this);
         pool.execute(() -> {
             final String err = NavBarImmersive.apply(app, on);
             ui.post(() -> {
-                toast(err != null ? err
-                        : (on ? "系统导航条已整条藏起来" : "已还原接管前的设置"));
+                if (err != null) {
+                    toast(err);
+                } else if (coverNow) {
+                    toast("已记下：外屏仍保留导航条，用内屏时会藏起来");
+                } else {
+                    toast(on ? "系统导航条已整条藏起来" : "已还原接管前的设置");
+                }
                 refreshNavImmState();
             });
         });
@@ -629,12 +604,17 @@ public class BetaActivity extends Activity {
         if (!ShellRunner.isReady()) {
             return;
         }
+        final Context app = getApplicationContext();
         pool.execute(() -> {
             final String policy = NavBarImmersive.read();
             if (policy == null) {
                 return;
             }
             final boolean on = NavBarImmersive.isOn(policy);
+            // 外屏上我们故意不藏（摄像头和导航条共用 66px），别把用户的开关拨回"关"
+            if (!on && ExtPrefs.navImmOn(app) && DualScreen.isCoverMode(app)) {
+                return;
+            }
             ui.post(() -> {
                 if (isFinishing()) {
                     return;
@@ -1590,9 +1570,82 @@ public class BetaActivity extends Activity {
 
     // ================================================================== 指令操作
 
+    // ================================================================== 熄屏时间
+
+    /** 「熄屏时间」的状态行 */
+    private TextView tvScreenOffState;
+
+    /**
+     * 熄屏时间：直接改系统的 {@code screen_off_timeout}。
+     * <p>测试 / 摆外屏时手机老自己黑屏，这里给一个随时能改回来的入口。需要 Shizuku。
+     */
+    private void bindScreenOff() {
+        tvScreenOffState = findViewById(R.id.tvScreenOffState);
+        int[] ids = {R.id.btnOff15, R.id.btnOff30, R.id.btnOff60, R.id.btnOff300, R.id.btnOffNever};
+        final int[] vals = {15000, 30000, 60000, 300000, Integer.MAX_VALUE};
+        for (int i = 0; i < ids.length; i++) {
+            final int ms = vals[i];
+            View b = findViewById(ids[i]);
+            if (b != null) {
+                b.setOnClickListener(v -> setScreenOff(ms));
+            }
+        }
+        refreshScreenOff();
+    }
+
+    private void refreshScreenOff() {
+        if (tvScreenOffState == null) {
+            return;
+        }
+        pool.execute(() -> {
+            String out = ShellRunner.run("settings get system screen_off_timeout");
+            final String s = out == null ? "" : out.trim();
+            ui.post(() -> {
+                if (tvScreenOffState == null) {
+                    return;
+                }
+                long ms;
+                try {
+                    ms = Long.parseLong(s);
+                } catch (Throwable t) {
+                    ms = -1;
+                }
+                tvScreenOffState.setText(ms < 0 ? "当前：读不到（Shizuku 没就绪？）"
+                        : "当前：" + screenOffLabel(ms));
+            });
+        });
+    }
+
+    private void setScreenOff(int ms) {
+        if (!ShellRunner.isReady()) {
+            toast("请先完成 Shizuku 授权");
+            return;
+        }
+        pool.execute(() -> {
+            ShellRunner.run("settings put system screen_off_timeout " + ms);
+            ui.post(() -> {
+                toast("已设为 " + screenOffLabel(ms));
+                refreshScreenOff();
+            });
+        });
+    }
+
+    /** 毫秒 → 人话；Integer.MAX_VALUE 那档是系统的"永不" */
+    private static String screenOffLabel(long ms) {
+        if (ms >= Integer.MAX_VALUE - 1000L) {
+            return "永不熄屏";
+        }
+        if (ms >= 60000L && ms % 60000L == 0) {
+            return (ms / 60000L) + " 分钟";
+        }
+        return (ms / 1000L) + " 秒";
+    }
+
     private void bindQuickPanel() {
         tvAssistState = findViewById(R.id.tvAssistState);
         tvVolumeState = findViewById(R.id.tvVolumeState);
+
+        bindScreenOff();
 
         // 「侧键操作」：先选按键，下面只显示那一个按键的设置块
         keyTarget = QuickPrefs.sideKey(this);

@@ -1,6 +1,7 @@
 package com.wb.extrotator;
 
 import android.content.Context;
+import android.util.Log;
 
 /**
  * 「隐藏三键导航」：把系统那条导航条整条压进沉浸态（桌面也藏）。
@@ -14,13 +15,20 @@ import android.content.Context;
  * （RRO 不许覆盖 android 包，`cmd overlay fabricate` 从 2022-01 起也要 root）。
  * 沉浸模式是唯一一条不动资源就能把条藏掉的路。
  *
+ * <p><b>只在内屏生效</b>：外屏的摄像头和导航条共用同一条 66px。导航条在时它把应用顶开
+ * 66px，内容完整；一旦藏掉，这条占位就交还给应用，而多数应用（如网易云）只按导航条 inset
+ * 让位、不按挖孔 inset 让位，内容会直接压到摄像头下面被切掉。所以外屏（合盖 / 帐篷 / 半开）
+ * 一律保留导航条，见 {@link #shouldHide}。
+ *
  * <p><b>为什么开启前要备份</b>：这一项是全局的，别人也在用（NavStar、某些沉浸式应用）。
  * 我们只是暂时占着它，关掉开关时要还回去 —— 一律写空会把用户原来的策略一起抹掉。
  *
  * <p>⚠ <b>NavStar 会打架</b>：它常驻监听这一项、按自己的开关重写。所以每次写完都必须
- * 回读校验（见 {@link #apply}），不校验就会变成"界面显示开了、条还在"。
+ * 回读校验（见 {@link #write}），不校验就会变成"界面显示开了、条还在"。
  */
 public final class NavBarImmersive {
+
+    private static final String TAG = "NavBarImmersive";
 
     /** 要写的策略串。`immersive.navigation=` 后面跟包名列表，`*` = 全部包（含桌面） */
     public static final String STRATEGY = "immersive.navigation=*";
@@ -74,12 +82,54 @@ public final class NavBarImmersive {
     }
 
     /**
-     * 拨开关。
+     * 这一刻<b>该不该</b>藏着导航条。
+     *
+     * <p>开关开着、且当前不是外屏，才该藏。外屏为什么不能藏见类注释。
+     */
+    public static boolean shouldHide(Context c) {
+        return ExtPrefs.navImmOn(c) && !DualScreen.isCoverMode(c);
+    }
+
+    /**
+     * 拨开关（用户操作）。跟 {@link #syncToState} 的区别：这里记住用户的意愿。
      *
      * @param on true = 藏掉，false = 还原
      * @return null 表示成功；否则是一句能直接显示给用户的话
      */
     public static String apply(Context c, boolean on) {
+        ExtPrefs.setNavImmOn(c, on);
+        // 记的是"意愿"，真正写什么由姿态决定：外屏上即使意愿是开，也只保留导航条
+        return write(c, shouldHide(c));
+    }
+
+    /**
+     * 按当前姿态把系统策略拨到该有的样子；已经对上就什么都不做。
+     *
+     * <p>折叠 / 展开时调用，一次最多写一条 {@code settings put}。
+     */
+    public static void syncToState(Context c) {
+        if (!ShellRunner.isReady()) {
+            return;
+        }
+        // 从没接管过、开关也关着 —— 这一项可能属于 NavStar 之类，别去动它
+        if (!ExtPrefs.navImmOn(c) && ExtPrefs.navImmBackup(c) == null) {
+            return;
+        }
+        final boolean want = shouldHide(c);
+        final String cur = read();
+        if (cur == null || isOn(cur) == want) {
+            return;
+        }
+        final String err = write(c, want);
+        Log.i(TAG, "sync -> hide=" + want + " " + (err == null ? "ok" : err));
+    }
+
+    /**
+     * 真正落盘那一步：只碰系统，不改本地偏好。
+     *
+     * @param on true = 写 {@link #STRATEGY}；false = 还原成接管前的值
+     */
+    private static String write(Context c, boolean on) {
         if (!ShellRunner.isReady()) {
             return "Shizuku 未就绪，请先在主界面授权";
         }
@@ -116,8 +166,6 @@ public final class NavBarImmersive {
                     + (after == null || after.isEmpty() ? "空" : after) + "）"
                     + "。装过 Good Lock 的话，先把 NavStar 里的同名开关关掉再试。";
         }
-
-        ExtPrefs.setNavImmOn(c, on);
         return null;
     }
 

@@ -257,9 +257,44 @@ public class RotationService extends Service {
         @Override
         public void run() {
             evalRunnable.run();
+            navBarTick();
             handler.postDelayed(this, POLL_MS);
         }
     };
+
+    /** 上一次看到的「内屏亮着吗」，用来判折叠/展开的边沿 */
+    private boolean navInnerOnLast = true;
+    private boolean navInnerOnSeen = false;
+
+    /**
+     * 隐藏三键导航只在内屏生效：内屏灭（合盖 / 帐篷 / 半开 / 息屏）时把导航条还回去，
+     * 内屏亮起来再藏。
+     *
+     * <p>只在边沿上动作 —— 这里 1.5 秒跑一次，每次都发命令会把 shell 队列打满。
+     * 判据只读 {@code Display.getState()}，不 fork 进程；真的要对齐了才丢进
+     * {@link #exec} 走一次 {@link NavBarImmersive#syncToState}。
+     */
+    private void navBarTick() {
+        // 开关关着、也从没接管过 → 这一项可能是 NavStar 之类在管，别碰
+        if (!ExtPrefs.navImmOn(this) && ExtPrefs.navImmBackup(this) == null) {
+            return;
+        }
+        boolean innerOn = true;
+        try {
+            DisplayManager dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
+            Display d = dm == null ? null : dm.getDisplay(Display.DEFAULT_DISPLAY);
+            innerOn = d != null && d.getState() == Display.STATE_ON;
+        } catch (Throwable t) {
+            Log.w(TAG, "读内屏状态失败: " + t);
+        }
+        if (navInnerOnSeen && innerOn == navInnerOnLast) {
+            return;
+        }
+        navInnerOnSeen = true;
+        navInnerOnLast = innerOn;
+        final Context app = getApplicationContext();
+        exec.execute(() -> NavBarImmersive.syncToState(app));
+    }
 
     /**
      * 安排"再评估一次"：先撤掉上一次还没跑的预约，避免堆积。

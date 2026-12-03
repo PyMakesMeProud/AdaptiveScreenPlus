@@ -257,6 +257,10 @@
 
 需要 Shizuku 授权；应用重启后生效。</string>
 
+    <string name="info_screen_off">设置手机多久没操作就自动熄屏。
+
+需要 Shizuku 授权。</string>
+
     <string name="info_res_timing">经「立即应用」设定的分辨率，拔屏与重启都不会清除；经插屏询问设定的，拔屏时还原。</string>
 
     <string name="info_hdmi_auto">识别到便携屏接入时自动切到展开模式，拔掉时切回折叠模式。\n\n注意：切换折叠状态需要 root 或 Shizuku 授权。</string>

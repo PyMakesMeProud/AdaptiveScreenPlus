@@ -417,6 +417,65 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
+                <!-- 熄屏时间（v4.29）：直接改系统的 screen_off_timeout，
+                     免得测试 / 放外屏时一动就黑屏。 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        style="@style/BetaSectionTitle"
+                        android:text="熄屏时间" />
+
+                    <TextView
+                        android:id="@+id/iBetaScreenOff"
+                        style="@style/BetaInfoIcon" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvScreenOffState"
+                    style="@style/BetaText"
+                    android:layout_marginTop="6dp"
+                    android:text="读取中…" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnOff15"
+                        style="@style/BetaChip"
+                        android:text="15 秒" />
+
+                    <TextView
+                        android:id="@+id/btnOff30"
+                        style="@style/BetaChip"
+                        android:layout_marginStart="6dp"
+                        android:text="30 秒" />
+
+                    <TextView
+                        android:id="@+id/btnOff60"
+                        style="@style/BetaChip"
+                        android:layout_marginStart="6dp"
+                        android:text="1 分" />
+
+                    <TextView
+                        android:id="@+id/btnOff300"
+                        style="@style/BetaChip"
+                        android:layout_marginStart="6dp"
+                        android:text="5 分" />
+
+                    <TextView
+                        android:id="@+id/btnOffNever"
+                        style="@style/BetaChip"
+                        android:layout_marginStart="6dp"
+                        android:text="永不" />
+                </LinearLayout>
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1304,36 +1363,6 @@
                     android:layout_width="match_parent"
                     android:layout_marginTop="10dp"
                     android:text="修复界面" />
-
-                <!-- 一键外屏应用优化（v4.28）：给所有第三方应用下发「窗口避开挖孔」，
-                     让它们在外屏上按完整矩形重排，操作区域不再压在摄像头下面。 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        style="@style/BetaSectionTitle"
-                        android:text="一键外屏应用优化" />
-
-                    <TextView
-                        android:id="@+id/iBetaCoverOptimize"
-                        style="@style/BetaInfoIcon" />
-                </LinearLayout>
-
-                <TextView
-                    style="@style/BetaText"
-                    android:layout_marginTop="6dp"
-                    android:text="外屏转到竖着时，让应用画面避开摄像头那块，按完整矩形重新排版。" />
-
-                <TextView
-                    android:id="@+id/btnCoverAppOptimize"
-                    style="@style/BetaButtonPrimary"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="10dp"
-                    android:text="开始优化" />
 
                 <!--去黑边（v4.2 从「手势增强」搬来，v4.17 按用户要求从「指令操作」再搬到「应用管理」——它就是一件应用操作） -->
                 <LinearLayout
